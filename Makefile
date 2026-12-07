@@ -1,7 +1,7 @@
 # A railgrid add-on. `make help` lists the targets.
 #
 # Generated from the quickstart add-on of github.com/railgrid/railgrid
-# (74d05fc5f, commit 1321f129cdb805aee47d3c655bc5d42b31c746ef).
+# (310602595508, commit 185168fd03448457d6593216d5a44711b77f2f10).
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := build
@@ -16,10 +16,23 @@ CONTROLLER_GEN_VERSION ?= v0.16.5
 # := and not ?=: a CONTROLLER_GEN in the environment is some other project's.
 CONTROLLER_GEN := $(BINDIR)/controller-gen-$(CONTROLLER_GEN_VERSION)
 
-.PHONY: build generate generated verify-generate test vet image run help
+.PHONY: build portal portal-test generate generated verify-generate test vet image run help
 
-build: ## Build the add-on binary into bin/
+build: portal ## Build the add-on binary into bin/, its pages (portal/dist) embedded
 	CGO_ENABLED=0 go build -trimpath -o $(BINDIR)/$(BINARY) .
+
+# The pages: portal/ builds to portal/dist/main.js, which the binary embeds.
+# `go build` alone embeds whatever portal/dist holds (only .gitkeep in a fresh
+# clone: the add-on then has no pages).
+portal/node_modules: portal/package.json portal/package-lock.json
+	cd portal && npm ci --no-audit --no-fund
+	@touch $@
+
+portal: portal/node_modules ## Typecheck and build the pages into portal/dist/main.js
+	cd portal && npm run build
+
+portal-test: portal/node_modules ## Run the pages' unit tests
+	cd portal && npm test
 
 generate: $(CONTROLLER_GEN) ## Regenerate apis/*/zz_generated.deepcopy.go and crds/ from the Go types
 	$(CONTROLLER_GEN) object paths=./apis/...
@@ -35,7 +48,7 @@ verify-generate: generate ## Fail if `make generate` changed anything (needs git
 	git diff --exit-code -- apis crds
 	@test -z "$$(git status --porcelain -- apis crds)" || { git status --porcelain -- apis crds; exit 1; }
 
-test: ## Run the unit tests
+test: portal-test ## Run the unit tests, the pages' too
 	go test ./...
 
 vet: ## Run go vet

@@ -3,12 +3,14 @@
 A starting point for a [railgrid](https://github.com/railgrid/railgrid)
 add-on: an API of your own that workspaces of a railgrid organization bind,
 served by one Go binary. It ships one example kind, `Greeting`, a reconciler
-that writes its status, a verb, `greet`, and whatever else the quickstart
-add-on demonstrates at this release (see `main.go`).
+that writes its status, a verb, `greet`, MCP tools, pages in the railgrid
+console (`portal/`: a list, a detail page with the verb and an "Ask the
+assistant" button, a create form), and whatever else the quickstart add-on
+demonstrates at this release (see `main.go`).
 
 This repository is generated from the quickstart add-on in
-`github.com/railgrid/railgrid` (`pkg/addons/quickstart`, 74d05fc5f,
-commit `1321f129cdb805aee47d3c655bc5d42b31c746ef`) on every railgrid release. Do not send changes
+`github.com/railgrid/railgrid` (`pkg/addons/quickstart`, 310602595508,
+commit `185168fd03448457d6593216d5a44711b77f2f10`) on every railgrid release. Do not send changes
 here; change the quickstart add-on there. Copy this repository (or seed a
 project from it) to start your own add-on.
 
@@ -16,9 +18,15 @@ project from it) to start your own add-on.
 
 ```sh
 make generate   # deepcopy + CRDs from apis/ (installs controller-gen v0.16.5 into bin/)
-make build      # bin/addon
-make test
+make build      # the pages (portal/dist/main.js, needs node 22 and npm), then bin/addon embedding them
+make test       # the pages' tests and go test
 ```
+
+`go build ./...` works without node too: the binary then embeds no pages
+(`portal/dist` holds only `.gitkeep` until `make portal` builds it), and the
+add-on is offered without them. `portal/src/portalkit`, `portal/src/addons`
+and `portal/src/lib` are copies of the railgrid console's source the pages
+import: vendored, not to be edited.
 
 Then rename it: API group, add-on name, module path.
 [AGENTS.md](AGENTS.md) lists exactly where, how to add kinds, verbs and
