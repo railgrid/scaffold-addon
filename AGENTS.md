@@ -3,48 +3,114 @@
 This repository is a **railgrid add-on**: an API of its own (Kubernetes-style
 kinds) that workspaces of a railgrid organization bind, served by this one Go
 binary. It was generated from the quickstart add-on of
-`github.com/railgrid/railgrid` (74d05fc5f99472b89a6fa679080f59d2d9d2b1bb) and is built on its SDK,
+`github.com/railgrid/railgrid` (74d05fc5f) and is built on its SDK,
 `github.com/railgrid/railgrid/pkg/addons/sdk/addon`. Your job is usually to
 turn the example kind, `Greeting`, into the add-on the user wants.
+
+## Working contract
+
+1. **Finish the whole job in one turn.** Do not stop to ask "shall I
+   continue?" or "do you want me to...?" between steps. Ask only when the
+   user must decide something you cannot (the API group they own, what a kind
+   means). Report once, at the end: what changed, the result of the checks.
+2. **A rename is done when nothing of the old name is left and it builds.**
+   After a rename, search for every old name (`grep` for `quickstart`,
+   `Greeting`, `greeting`, the old group) and fix each hit, then run the
+   checks below. Never report a rename as done before that.
+3. **Generated files are made by the generator, never by hand.** Never edit,
+   write from memory, or delete `apis/*/zz_generated.deepcopy.go` or
+   `crds/*.yaml` yourself. Change the Go types, then regenerate (see
+   "Generate"). Do not delete a generated file to "fix" a build: a missing
+   one breaks the build and the embedded CRDs.
+4. **Checks.** After every change: generate, then `go build ./...`,
+   `go vet ./...`, `go test ./...`. All four must pass before you say you are
+   done. If one fails, fix the cause and run them again.
+5. **Sandbox not ready?** If a command cannot run because the development
+   sandbox is not ready (no runtime, not synced), say so once, wait, and try
+   again. Do not work around it by writing generated files by hand or by
+   skipping the checks.
 
 ## Layout
 
 | Path | What it is |
 |------|------------|
-| `main.go` | The add-on as one `addon.Addon` value: name, API group and version, embedded CRDs, verbs, reconcilers, catalog text, claims. `addon.Main` turns it into the binary. |
-| `apis/v1alpha1/` | The Go types with kubebuilder markers. `zz_generated.deepcopy.go` is generated. |
-| `crds/` | One CustomResourceDefinition per kind, generated from the types and embedded into the binary. |
-| `controllers/` | The reconcilers. |
-| `tools.go` | The add-on's MCP tools, when it has any. |
+| `main.go` | The add-on as one `addon.Addon` value: name, API group and version, embedded CRDs, verbs, MCP tools, reconcilers, catalog text. `addon.Main` turns it into the binary. |
+| `apis/v1alpha1/doc.go` | Package doc and the `+groupName=` marker: the API group. |
+| `apis/v1alpha1/groupversion_info.go` | `GroupName`, `Version`, and `addKnownTypes`, which registers every kind and its list. |
+| `apis/v1alpha1/types_<kind>.go` | One file per kind: Go types with kubebuilder markers. |
+| `apis/v1alpha1/zz_generated.deepcopy.go` | Generated. |
+| `crds/<group>_<plural>.yaml` | Generated, one per kind, embedded into the binary. |
+| `controllers/<kind>.go` | The reconcilers. |
+| `tools.go` | The add-on's MCP tools. |
 
-Never hand-edit `crds/` or `zz_generated.deepcopy.go`: change the types and
-run `make generate`. Never write kcp `APIResourceSchema`s or `APIExport`s:
-`init` writes them from `crds/` every time it runs.
+Never write kcp `APIResourceSchema`s, `APIExport`s or other manifests: the
+binary installs the API from `crds/` every time it starts.
 
-## First: rename
+## Generate
 
-The scaffold still carries the quickstart's names. Change all of them before
-anything else:
+- **On a workstation or in CI** (the files may be written): `make generate`.
+- **In an App Studio sandbox** (`exec_command`): commands there must never
+  write project files. The sandbox's files are the project's working copy;
+  a command that writes or deletes one makes the sandbox refuse every further
+  command. So never run `make generate`, `go mod tidy`, `gofmt -w` or any
+  other writing command there. Instead:
+  1. `exec_command ["make", "generated"]`. It writes nothing and prints each
+     generated file that must change as `=== FILE <path>` followed by its
+     whole content, `=== DELETE <path>` for one that must go, and `=== END`.
+  2. Write each `=== FILE` with the file tools, content exactly as printed
+     (create the file, or replace it whole); delete each `=== DELETE`.
+  3. Run `make generated` again: it must print only `=== END`.
+  The first run installs `controller-gen` into `bin/` (not source) and can
+  take a few minutes; pass `timeoutSeconds` up to 600.
+- Dependencies: never `go mod tidy` in the sandbox. `go mod tidy -diff`
+  prints the change to `go.mod`/`go.sum` without writing it; apply it with
+  the file tools.
+- Formatting: `gofmt -l .` lists badly formatted files; fix them by hand.
 
-1. **API group**: `GroupName` in `apis/v1alpha1/groupversion_info.go` and the
-   `+groupName=` marker in `apis/v1alpha1/doc.go`. Use a DNS name the user
-   owns (e.g. `widgets.example.com`). Never ship `quickstart.railgrid.ai`:
-   it belongs to the platform's own quickstart add-on.
-2. **Add-on name**: `Name: "quickstart"` in `main.go`, a DNS label. It names the
-   logs, the server's identity and the leader-election Lease.
-3. **Catalog text**: `Spec.Description` in `main.go`.
-4. **Module path**, if the repository is not `github.com/railgrid/scaffold-addon`:
-   `go mod edit -module <new>`, then replace `github.com/railgrid/scaffold-addon` in every import.
-5. `make generate`. It deletes `crds/` and writes it again, so the old
-   group's CRD file goes away.
+## Turn Greeting into your kind (in this order)
+
+Example: kind `Widget` (plural `widgets`) in group `widgets.example.com`,
+add-on name `widgets`. Use the user's names.
+
+1. **API group.** `apis/v1alpha1/groupversion_info.go`: `GroupName =
+   "widgets.example.com"`. `apis/v1alpha1/doc.go`: the comment and
+   `+groupName=widgets.example.com`. Never ship `quickstart.railgrid.ai`, and
+   never any `*.railgrid.ai` group.
+2. **Types.** Move `apis/v1alpha1/types_greeting.go` to
+   `apis/v1alpha1/types_widget.go` (`move_file`), then in it rename
+   `Greeting`→`Widget`, `GreetingList`→`WidgetList`, `GreetingSpec`→`WidgetSpec`,
+   `GreetingStatus`→`WidgetStatus`, and write the spec and status fields the
+   user wants. Keep the markers (`object:root`, `subresource:status`,
+   `resource:scope=Cluster`), `ObservedGeneration` and `Conditions`.
+3. **Registration.** `groupversion_info.go`, `addKnownTypes`:
+   `&Widget{}, &WidgetList{}`.
+4. **Generate** (see above). This replaces `zz_generated.deepcopy.go` and
+   `crds/quickstart.railgrid.ai_greetings.yaml` with
+   `crds/widgets.example.com_widgets.yaml` (the old CRD is a `=== DELETE`).
+5. **Reconciler.** Move `controllers/greeting.go` to `controllers/widget.go`;
+   rename `GreetingReconciler`, `SetupGreetings`, `Message`, the controller
+   `Named(...)`, and every `quickstartv1alpha1.Greeting`. Write the real
+   reconcile logic (status only on change, `observedGeneration`, a `Ready`
+   condition).
+6. **main.go.** `Name: "widgets"`; `Spec.Description`; the resource variable
+   (`greetings` → `widgets` via `.WithResource("widgets")`); each `Verbs`
+   entry's `Resource` and `Name` and its handler (`greet`); `Controllers`
+   (`controllers.SetupWidgets`); the package comment. The import alias
+   `quickstartv1alpha1` becomes e.g. `widgetsv1alpha1` everywhere.
+7. **tools.go.** Rename the tools (`list_greetings`, `create_greeting`),
+   their descriptions, input schemas, `greetingSummary`, `summarize`, and the
+   resource in `may`.
+8. **Module path**, only if asked: `go.mod`'s `module` line and every import
+   of the old module path.
+9. **Search** for `quickstart`, `Greeting`, `greeting`, `greet` (unless you
+   kept that verb on purpose): no hit may remain. README text too.
+10. **Checks** (contract 4). Then report.
 
 ## Add a kind
 
-1. Add `apis/v1alpha1/types_<kind>.go` with `+kubebuilder:object:root=true`,
-   `+kubebuilder:subresource:status` and a `Spec`/`Status` pair; copy
-   `types_greeting.go`.
-2. Register it and its list in `addKnownTypes` (`groupversion_info.go`).
-3. `make generate`. Every file in `crds/` is exported; nothing else is needed.
+1. `apis/v1alpha1/types_<kind>.go`, as in step 2 above.
+2. Register it and its list in `addKnownTypes`.
+3. Generate. Every file in `crds/` is installed; nothing else is needed.
 
 ## Add a verb
 
@@ -60,8 +126,6 @@ A verb is an action on one object:
    `call.Name` is the object, `call.Caller` who called, and `call.Workspace` a
    client of the caller's workspace **acting as the add-on**. kcp has already
    checked that the caller may use the verb and read the object.
-4. Verbs need `--url`/`RAILGRID_ADDON_URL` and the TLS variables below:
-   kcp forwards the calls to the add-on's server.
 
 ## Add an MCP tool
 
@@ -101,9 +165,19 @@ time (leader election, handled by the SDK).
 4. **Serve verbs, nothing else.** The SDK serves only the declared verbs; do
    not add HTTP routes or a REST API. Lists, creates and updates are the
    kinds themselves, through kcp.
-5. **No manifests.** Do not write Kubernetes manifests to install the API:
-   `init` installs it.
-6. Keep `make verify-generate vet test build` passing; CI runs exactly these.
+5. Keep `make verify-generate vet test build` passing; CI runs exactly these.
+
+## Trying it in App Studio
+
+A project made from the "Add-on" Template has a **development add-on**
+(`<project>-dev`, "<project> (dev)" in the catalog), served by the sandbox
+with `go run . run` and bound in the project's workspace. Every synced Go or
+CRD change restarts it, and it re-installs its API: within a few minutes
+the new kinds, verbs and tools are served in the project's workspace. Try
+them there: create an object and read its status, call a verb, or use the
+MCP tools (`<binding>__<tool>`). A change that does not compile stops the
+add-on until it does: `get_runtime_logs` shows the compiler's error, and
+`go build ./...` through `exec_command` shows it too.
 
 ## Environment
 
@@ -116,7 +190,9 @@ time (leader election, handled by the SDK).
 | `PORT` | Port the server listens on; 8080 if unset. |
 | `RAILGRID_METRICS_LISTEN` | Metrics address; `:9090` if unset, empty disables. |
 
-## Run it
+The platform sets all of them in its sandbox and in production.
+
+## Run it yourself
 
 `bin/addon` has three subcommands:
 
@@ -137,7 +213,3 @@ RAILGRID_ADDON_KUBECONFIG=server.kubeconfig RAILGRID_ADDON_URL="$URL" \
   RAILGRID_ADDON_TLS_CERT_FILE=tls.crt RAILGRID_ADDON_TLS_KEY_FILE=tls.key \
   RAILGRID_ADDON_KCP_CLIENT_CA_FILE=kcp-client-ca.crt bin/addon run
 ```
-
-`author.kubeconfig` points at `<hub>/clusters/<add-on workspace>` with a
-credential holding the authors' role there. A workspace that binds the add-on
-then gets its kinds; creating an object makes the reconciler write its status.

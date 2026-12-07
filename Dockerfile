@@ -24,5 +24,7 @@ COPY --from=builder /addon /addon
 # The verbs kcp forwards (PORT) and the metrics (RAILGRID_METRICS_LISTEN).
 ENV PORT=8080
 EXPOSE 8080 9090
-USER nonroot:nonroot
+# Numeric: the platform runs it with runAsNonRoot, which a named user
+# cannot be checked against.
+USER 65532:65532
 ENTRYPOINT ["/addon", "run"]

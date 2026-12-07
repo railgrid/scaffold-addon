@@ -7,7 +7,7 @@ that writes its status, a verb, `greet`, and whatever else the quickstart
 add-on demonstrates at this release (see `main.go`).
 
 This repository is generated from the quickstart add-on in
-`github.com/railgrid/railgrid` (`pkg/addons/quickstart`, 74d05fc5f99472b89a6fa679080f59d2d9d2b1bb,
+`github.com/railgrid/railgrid` (`pkg/addons/quickstart`, 74d05fc5f,
 commit `1321f129cdb805aee47d3c655bc5d42b31c746ef`) on every railgrid release. Do not send changes
 here; change the quickstart add-on there. Copy this repository (or seed a
 project from it) to start your own add-on.

@@ -1,7 +1,7 @@
 # A railgrid add-on. `make help` lists the targets.
 #
 # Generated from the quickstart add-on of github.com/railgrid/railgrid
-# (74d05fc5f99472b89a6fa679080f59d2d9d2b1bb, commit 1321f129cdb805aee47d3c655bc5d42b31c746ef).
+# (74d05fc5f, commit 1321f129cdb805aee47d3c655bc5d42b31c746ef).
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := build
@@ -16,7 +16,7 @@ CONTROLLER_GEN_VERSION ?= v0.16.5
 # := and not ?=: a CONTROLLER_GEN in the environment is some other project's.
 CONTROLLER_GEN := $(BINDIR)/controller-gen-$(CONTROLLER_GEN_VERSION)
 
-.PHONY: build generate verify-generate test vet image run help
+.PHONY: build generate generated verify-generate test vet image run help
 
 build: ## Build the add-on binary into bin/
 	CGO_ENABLED=0 go build -trimpath -o $(BINDIR)/$(BINARY) .
@@ -25,6 +25,11 @@ generate: $(CONTROLLER_GEN) ## Regenerate apis/*/zz_generated.deepcopy.go and cr
 	$(CONTROLLER_GEN) object paths=./apis/...
 	rm -rf crds
 	$(CONTROLLER_GEN) crd paths=./apis/... output:crd:artifacts:config=crds
+
+# generated: `make generate` for where the source must not be written (an
+# App Studio sandbox). In a file of its own, so a project made from an
+# earlier scaffold can take it as it is.
+include generated.mk
 
 verify-generate: generate ## Fail if `make generate` changed anything (needs git)
 	git diff --exit-code -- apis crds
