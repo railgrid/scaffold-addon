@@ -25,122 +25,142 @@ import (
 	authorizationv1 "k8s.io/api/authorization/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/railgrid/railgrid/pkg/addons/sdk/addon"
-	quickstartv1alpha1 "github.com/railgrid/scaffold-addon/apis/v1alpha1"
+	"github.com/railgrid/railgrid/pkg/addons/sdk/database"
+	guestbookv1alpha1 "github.com/railgrid/scaffold-addon/apis/v1alpha1"
+	"github.com/railgrid/scaffold-addon/entries"
 )
 
-// The tools act as the add-on, which may read and write every Greeting of
-// the workspace. kcp let the caller reach the add-on's MCP endpoint and
-// nothing more, so each tool first asks kcp whether the caller may do what it
-// is about to do for them.
-var tools = []addon.Tool{
-	{
-		Name:        "list_greetings",
-		Description: "List the Greetings of this workspace: who each greets, and the message the add-on wrote for it once it has.",
-		Handle:      listGreetings,
-	},
-	{
-		Name: "create_greeting",
-		Description: "Create a Greeting, which has the add-on greet somebody: it writes the message shortly after. " +
-			"The Greeting's name is its object name; the name greeted can be anything.",
-		InputSchema: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"name":    map[string]any{"type": "string", "description": "The Greeting's object name: lowercase letters, digits and '-'."},
-				"greetee": map[string]any{"type": "string", "description": "Who is greeted, e.g. World."},
+// tools are the add-on's MCP tools. They act as the add-on, which may read
+// every Guestbook of the workspace and every row of it: kcp let the caller
+// reach the add-on's MCP endpoint and nothing more, so each tool first asks
+// kcp whether the caller may do what it does for them: what the verbs it
+// stands for would need.
+func tools(db *database.DB) []addon.Tool {
+	return []addon.Tool{
+		{
+			Name:        "list_guestbooks",
+			Description: "List the Guestbooks of this workspace: each one's title, whether it is closed, and how many people signed it.",
+			Handle: func(ctx context.Context, call addon.Call, _ json.RawMessage) (any, error) {
+				return listGuestbooks(ctx, db, call)
 			},
-			"required":             []any{"name", "greetee"},
-			"additionalProperties": false,
 		},
-		Handle: createGreeting,
-	},
-}
-
-// greetingSummary is one Greeting as the tools return it.
-type greetingSummary struct {
-	Name    string `json:"name"`
-	Greetee string `json:"greetee"`
-	Message string `json:"message,omitempty"`
-}
-
-func summarize(object *unstructured.Unstructured) (greetingSummary, error) {
-	var greeting quickstartv1alpha1.Greeting
-	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(object.Object, &greeting); err != nil {
-		return greetingSummary{}, err
+		{
+			Name:        "sign_guestbook",
+			Description: "Sign a Guestbook of this workspace with a message, as the person using the tool.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"guestbook": map[string]any{"type": "string", "description": "The Guestbook's object name."},
+					"message":   map[string]any{"type": "string", "description": fmt.Sprintf("The message, 1 to %d characters.", entries.MaxMessage)},
+				},
+				"required":             []any{"guestbook", "message"},
+				"additionalProperties": false,
+			},
+			Handle: func(ctx context.Context, call addon.Call, arguments json.RawMessage) (any, error) {
+				return signGuestbook(ctx, db, call, arguments)
+			},
+		},
 	}
-	return greetingSummary{Name: greeting.Name, Greetee: greeting.Spec.Name, Message: greeting.Status.Message}, nil
 }
 
-// may asks kcp whether the caller may do verb on greetings, and says so in
-// words when they may not.
-func may(ctx context.Context, call addon.Call, verb string) error {
+// guestbookSummary is one Guestbook as the tools return it.
+type guestbookSummary struct {
+	Name    string `json:"name"`
+	Title   string `json:"title"`
+	Closed  bool   `json:"closed"`
+	Entries int64  `json:"entries"`
+}
+
+// may asks kcp whether the caller may do verb on guestbooks (or on its
+// subresource, a verb of the add-on), and says so in words when they may
+// not.
+func may(ctx context.Context, call addon.Call, verb, subresource, name string) error {
 	allowed, err := call.Allowed(ctx, authorizationv1.ResourceAttributes{
-		Group: greetings.Group, Version: greetings.Version, Resource: greetings.Resource, Verb: verb,
+		Group: guestbooks.Group, Version: guestbooks.Version, Resource: guestbooks.Resource,
+		Subresource: subresource, Name: name, Verb: verb,
 	})
+	what := "guestbooks"
+	if subresource != "" {
+		what += "/" + subresource
+	}
 	if err != nil {
-		return fmt.Errorf("asking whether you may %s greetings failed: %w", verb, err)
+		return fmt.Errorf("asking whether you may %s %s failed: %w", verb, what, err)
 	}
 	if !allowed {
-		return fmt.Errorf("you may not %s greetings in this workspace", verb)
+		return fmt.Errorf("you may not %s %s in this workspace", verb, what)
 	}
 	return nil
 }
 
-func listGreetings(ctx context.Context, call addon.Call, _ json.RawMessage) (any, error) {
-	if err := may(ctx, call, "list"); err != nil {
+func listGuestbooks(ctx context.Context, db *database.DB, call addon.Call) (any, error) {
+	if err := may(ctx, call, "list", "", ""); err != nil {
 		return nil, err
 	}
-	list, err := call.Workspace.Resource(greetings).List(ctx, metav1.ListOptions{})
+	list, err := call.Workspace.Resource(guestbooks).List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("listing the Greetings failed: %w", err)
+		return nil, fmt.Errorf("listing the Guestbooks failed: %w", err)
 	}
-	out := []greetingSummary{}
+	books := make([]guestbookv1alpha1.Guestbook, len(list.Items))
+	uids := make([]string, len(list.Items))
 	for i := range list.Items {
-		summary, err := summarize(&list.Items[i])
-		if err != nil {
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(list.Items[i].Object, &books[i]); err != nil {
 			return nil, err
 		}
-		out = append(out, summary)
+		uids[i] = string(books[i].UID)
 	}
-	return map[string]any{"greetings": out}, nil
+	counts, err := entries.Count(ctx, db.Workspace(call.Cluster), uids)
+	if err != nil {
+		return nil, fmt.Errorf("counting the entries failed: %w", err)
+	}
+	out := []guestbookSummary{}
+	for _, book := range books {
+		out = append(out, guestbookSummary{Name: book.Name, Title: book.Spec.Title, Closed: book.Spec.Closed, Entries: counts[string(book.UID)]})
+	}
+	return map[string]any{"guestbooks": out}, nil
 }
 
-func createGreeting(ctx context.Context, call addon.Call, arguments json.RawMessage) (any, error) {
+func signGuestbook(ctx context.Context, db *database.DB, call addon.Call, arguments json.RawMessage) (any, error) {
 	var in struct {
-		Name    string `json:"name"`
-		Greetee string `json:"greetee"`
+		Guestbook string `json:"guestbook"`
+		Message   string `json:"message"`
 	}
 	if err := json.Unmarshal(arguments, &in); err != nil {
-		return nil, fmt.Errorf("the arguments are not {\"name\": ..., \"greetee\": ...}: %w", err)
+		return nil, fmt.Errorf("the arguments are not {\"guestbook\": ..., \"message\": ...}: %w", err)
 	}
-	in.Name, in.Greetee = strings.TrimSpace(in.Name), strings.TrimSpace(in.Greetee)
-	if in.Name == "" || in.Greetee == "" {
-		return nil, fmt.Errorf("both name and greetee are required")
+	in.Guestbook = strings.TrimSpace(in.Guestbook)
+	if in.Guestbook == "" {
+		return nil, fmt.Errorf("guestbook is required")
 	}
-	if err := may(ctx, call, "create"); err != nil {
+	if err := entries.CheckMessage(in.Message); err != nil {
 		return nil, err
 	}
-	greeting := &quickstartv1alpha1.Greeting{
-		TypeMeta:   metav1.TypeMeta{APIVersion: quickstartv1alpha1.SchemeGroupVersion.String(), Kind: "Greeting"},
-		ObjectMeta: metav1.ObjectMeta{Name: in.Name},
-		Spec:       quickstartv1alpha1.GreetingSpec{Name: in.Greetee},
-	}
-	object, err := runtime.DefaultUnstructuredConverter.ToUnstructured(greeting)
-	if err != nil {
+	// What the sign verb needs: the verb, and reading the book.
+	if err := may(ctx, call, "create", "sign", in.Guestbook); err != nil {
 		return nil, err
 	}
-	created, err := call.Workspace.Resource(greetings).Create(ctx, &unstructured.Unstructured{Object: object}, metav1.CreateOptions{})
-	if apierrors.IsAlreadyExists(err) {
-		return nil, fmt.Errorf("there is a Greeting named %s already", in.Name)
+	if err := may(ctx, call, "get", "", in.Guestbook); err != nil {
+		return nil, err
 	}
-	if apierrors.IsInvalid(err) {
-		return nil, fmt.Errorf("the Greeting is not valid: %w", err)
+	object, err := call.Workspace.Resource(guestbooks).Get(ctx, in.Guestbook, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("there is no Guestbook %s", in.Guestbook)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("creating the Greeting failed: %w", err)
+		return nil, fmt.Errorf("reading the Guestbook failed: %w", err)
 	}
-	return summarize(created)
+	var book guestbookv1alpha1.Guestbook
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(object.Object, &book); err != nil {
+		return nil, err
+	}
+	if book.DeletionTimestamp != nil || book.Spec.Closed {
+		return nil, fmt.Errorf("the Guestbook %s takes no more signatures", in.Guestbook)
+	}
+	entry, err := entries.Sign(ctx, db.Workspace(call.Cluster), string(book.UID), call.Caller.GetName(), in.Message)
+	if err != nil {
+		return nil, fmt.Errorf("signing failed: %w", err)
+	}
+	return entry, nil
 }

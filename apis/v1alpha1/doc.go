@@ -14,8 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package v1alpha1 is the quickstart add-on's API: Greetings.
+// Package v1alpha1 is the guestbook add-on's API: one kind, Guestbook.
 //
 // +kubebuilder:object:generate=true
-// +groupName=quickstart.railgrid.ai
+// +groupName=guestbook.railgrid.ai
 package v1alpha1

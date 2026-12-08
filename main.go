@@ -14,50 +14,50 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// The quickstart add-on: the smallest add-on that is a whole one, and the
-// one to start a new add-on from.
+// The guestbook add-on: the quickstart add-on with a database. The smallest
+// add-on that keeps data no object could hold, and the one to start an
+// add-on with a database from.
 //
-//	apis/v1alpha1/   the API: one kind, Greeting
+//	apis/v1alpha1/   the API: one kind, Guestbook (the book, in kcp)
 //	crds/            its CustomResourceDefinition, generated from the types
-//	controllers/     the reconciler that writes a Greeting's message
-//	main.go          the add-on: its kinds, its one verb, its reconcilers, its pages
-//	tools.go         its MCP tools: list_greetings and create_greeting
-//	portal/          its pages in the console: a Vite + Vue micro-frontend,
-//	                 built to portal/dist/main.js and embedded (make portal)
+//	migrations/      the database's schema: the signatures, one row each
+//	entries/         every statement the add-on makes on the database
+//	controllers/     the reconciler: the book's status, and its rows deleted
+//	                 with it (a finalizer)
+//	main.go          the add-on: its kinds, its verbs, its database, its pages
+//	tools.go         its MCP tools: list_guestbooks and sign_guestbook
+//	portal/          its pages in the console (make portal)
 //
-// It runs anywhere that reaches kcp and that kcp reaches, with the kubeconfig
-// of an add-on workspace:
+// The book is a kind: what users manage, in kcp, watched and authorized
+// there. Its signatures are rows of the add-on's Postgres
+// (RAILGRID_ADDON_DATABASE_URL), reached through verbs on the book:
 //
-//	quickstart run --url https://<where kcp reaches this server>
+//	POST /clusters/<workspace>/apis/guestbook.railgrid.ai/v1alpha1/guestbooks/<name>/sign     {"input": {"message": ...}}
+//	GET  /clusters/<workspace>/apis/guestbook.railgrid.ai/v1alpha1/guestbooks/<name>/entries?limit=&before=
 //
-// That installs the API into the workspace, offers the add-on to the
-// organization's workspaces, and serves it. A workspace that binds it gets
-// Greetings: creating one has the add-on write its message, and
-//
-//	POST /clusters/<workspace>/apis/quickstart.railgrid.ai/v1alpha1/greetings/<name>/greet
-//
-// has it say so. Its tools are in the workspace's MCP endpoint, which the
-// hub serves at /services/mcp/clusters/<workspace>/mcp, as
-// <binding>__list_greetings and <binding>__create_greeting. Its pages are in
-// the console, below the add-on in the workspace's navigation: the list of
-// Greetings, one Greeting with its status and the greet verb, and a form to
-// create one.
+// kcp let the caller use the verb and read the book before the call got
+// here; the rows read are the book's, so nothing more is asked.
 package main
 
 import (
 	"embed"
 	"io/fs"
 	"net/http"
+	"strconv"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/klog/v2"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 
 	extensionsv1alpha1 "github.com/railgrid/railgrid/apis/extensions/v1alpha1"
 	"github.com/railgrid/railgrid/pkg/addons/sdk/addon"
-	quickstartv1alpha1 "github.com/railgrid/scaffold-addon/apis/v1alpha1"
+	"github.com/railgrid/railgrid/pkg/addons/sdk/database"
+	guestbookv1alpha1 "github.com/railgrid/scaffold-addon/apis/v1alpha1"
 	"github.com/railgrid/scaffold-addon/controllers"
+	"github.com/railgrid/scaffold-addon/entries"
+	"github.com/railgrid/scaffold-addon/migrations"
 )
 
 //go:embed crds/*.yaml
@@ -86,62 +86,118 @@ func portalFiles() fs.FS {
 	return files
 }
 
-var greetings = quickstartv1alpha1.SchemeGroupVersion.WithResource("greetings")
+var guestbooks = guestbookv1alpha1.SchemeGroupVersion.WithResource("guestbooks")
 
-// greet says a Greeting's message to whoever calls. kcp let the caller read
-// the Greeting before the call got here; the add-on reads it as itself.
-func greet(w http.ResponseWriter, r *http.Request, call addon.Call) {
-	object, err := call.Workspace.Resource(greetings).Get(r.Context(), call.Name, metav1.GetOptions{})
+// guestbook reads the book a verb is on, as the add-on, or answers the call
+// with why not.
+func guestbook(w http.ResponseWriter, r *http.Request, call addon.Call) (*guestbookv1alpha1.Guestbook, bool) {
+	object, err := call.Workspace.Resource(guestbooks).Get(r.Context(), call.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		addon.Fail(w, http.StatusNotFound, "NotFound", "no Greeting "+call.Name)
-		return
+		addon.Fail(w, http.StatusNotFound, "NotFound", "no Guestbook "+call.Name)
+		return nil, false
 	}
 	if err != nil {
-		addon.Fail(w, http.StatusBadGateway, "Unavailable", "reading the Greeting failed")
-		return
+		addon.Fail(w, http.StatusBadGateway, "Unavailable", "reading the Guestbook failed")
+		return nil, false
 	}
-	var greeting quickstartv1alpha1.Greeting
-	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(object.Object, &greeting); err != nil {
-		addon.Fail(w, http.StatusInternalServerError, "Internal", "the Greeting cannot be read")
-		return
+	var book guestbookv1alpha1.Guestbook
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(object.Object, &book); err != nil {
+		addon.Fail(w, http.StatusInternalServerError, "Internal", "the Guestbook cannot be read")
+		return nil, false
 	}
-	addon.Result(w, map[string]any{
-		"message": controllers.Message(&greeting),
-		"to":      call.Caller.GetName(),
-	})
+	return &book, true
+}
+
+// sign adds the caller's signature to the book.
+func sign(db *database.DB) func(http.ResponseWriter, *http.Request, addon.Call) {
+	return func(w http.ResponseWriter, r *http.Request, call addon.Call) {
+		var in struct {
+			Message string `json:"message"`
+		}
+		if err := addon.Input(r, &in); err != nil {
+			addon.Fail(w, http.StatusBadRequest, "BadInput", err.Error())
+			return
+		}
+		if err := entries.CheckMessage(in.Message); err != nil {
+			addon.Fail(w, http.StatusBadRequest, "BadInput", err.Error())
+			return
+		}
+		book, ok := guestbook(w, r, call)
+		if !ok {
+			return
+		}
+		if book.DeletionTimestamp != nil || book.Spec.Closed {
+			addon.Fail(w, http.StatusConflict, "Closed", "the Guestbook "+call.Name+" takes no more signatures")
+			return
+		}
+		entry, err := entries.Sign(r.Context(), db.Workspace(call.Cluster), string(book.UID), call.Caller.GetName(), in.Message)
+		if err != nil {
+			databaseFailed(w, r, err)
+			return
+		}
+		addon.Result(w, entry)
+	}
+}
+
+// readEntries answers with a page of the book's entries, newest first:
+// ?limit= of them (50 unset), ?before= an entry's id for older ones.
+func readEntries(db *database.DB) func(http.ResponseWriter, *http.Request, addon.Call) {
+	return func(w http.ResponseWriter, r *http.Request, call addon.Call) {
+		query := r.URL.Query()
+		before, _ := strconv.ParseInt(query.Get("before"), 10, 64)
+		limit, _ := strconv.Atoi(query.Get("limit"))
+		book, ok := guestbook(w, r, call)
+		if !ok {
+			return
+		}
+		page, err := entries.List(r.Context(), db.Workspace(call.Cluster), string(book.UID), before, limit)
+		if err != nil {
+			databaseFailed(w, r, err)
+			return
+		}
+		addon.Result(w, page)
+	}
+}
+
+// databaseFailed answers a call the database could not serve. The error
+// itself is the add-on's to read in its log, not the caller's.
+func databaseFailed(w http.ResponseWriter, r *http.Request, err error) {
+	klog.FromContext(r.Context()).Error(err, "The database failed a call")
+	w.Header().Set("Retry-After", "5")
+	addon.Fail(w, http.StatusServiceUnavailable, "DatabaseUnavailable", "the add-on's database cannot serve this now; try again shortly")
 }
 
 func main() {
-	addon.Main(definition())
+	addon.Main(definition(database.New(database.Options{Migrations: migrations.Files()})))
 }
 
 // definition is the add-on: everything it is, in one value, which main runs
-// and main_test.go checks installs.
-func definition() addon.Addon {
+// and main_test.go checks installs. db is its database, which the add-on's
+// server starts.
+func definition(db *database.DB) addon.Addon {
 	return addon.Addon{
-		Name:        "quickstart",
-		Group:       quickstartv1alpha1.GroupName,
-		Version:     quickstartv1alpha1.Version,
-		AddToScheme: quickstartv1alpha1.AddToScheme,
+		Name:        "guestbook",
+		Group:       guestbookv1alpha1.GroupName,
+		Version:     guestbookv1alpha1.Version,
+		AddToScheme: guestbookv1alpha1.AddToScheme,
 		CRDs:        crds(),
 		Spec: extensionsv1alpha1.AddonSpec{
-			Description: "Greetings: the add-on new add-ons start from.",
+			Description: "Guestbooks people sign: the add-on with a database new ones start from.",
 		},
 		Verbs: []addon.Verb{
-			{Resource: "greetings", Name: "greet", Handle: greet},
+			{Resource: "guestbooks", Name: "sign", Handle: sign(db)},
+			{Resource: "guestbooks", Name: "entries", Handle: readEntries(db)},
 		},
-		Tools:       tools,
-		Controllers: []func(mcmanager.Manager) error{controllers.SetupGreetings},
-		// The pages. Paths are below the add-on's own page in the console;
-		// portal/src/routes.ts serves them.
+		Tools:        tools(db),
+		Controllers:  []func(mcmanager.Manager) error{controllers.SetupGuestbooks(db)},
+		Dependencies: []addon.Dependency{db},
 		UI: &addon.UI{
 			Files: portalFiles(),
 			Pages: []extensionsv1alpha1.AddonPage{
-				{DisplayName: "Greetings", Path: "greetings"},
+				{DisplayName: "Guestbooks", Path: "guestbooks"},
 			},
-			// A Greeting an assistant cites in a reply links to its page.
 			ResourceRoutes: []extensionsv1alpha1.AddonResourceRoute{
-				{Resource: "greetings", PathTemplate: "greetings/{name}"},
+				{Resource: "guestbooks", PathTemplate: "guestbooks/{name}"},
 			},
 		},
 	}

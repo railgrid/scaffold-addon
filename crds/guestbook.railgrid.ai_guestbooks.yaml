@@ -4,20 +4,23 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.16.5
-  name: greetings.quickstart.railgrid.ai
+  name: guestbooks.guestbook.railgrid.ai
 spec:
-  group: quickstart.railgrid.ai
+  group: guestbook.railgrid.ai
   names:
-    kind: Greeting
-    listKind: GreetingList
-    plural: greetings
-    singular: greeting
+    kind: Guestbook
+    listKind: GuestbookList
+    plural: guestbooks
+    singular: guestbook
   scope: Cluster
   versions:
   - additionalPrinterColumns:
-    - jsonPath: .status.message
-      name: Message
+    - jsonPath: .spec.title
+      name: Title
       type: string
+    - jsonPath: .spec.closed
+      name: Closed
+      type: boolean
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
@@ -25,8 +28,10 @@ spec:
     schema:
       openAPIV3Schema:
         description: |-
-          Greeting asks the add-on to greet somebody. The add-on's reconciler writes
-          the message into its status, and its "greet" verb says it to a caller.
+          Guestbook is a book people sign. The book itself is this object, in kcp:
+          what users manage. Its entries are rows of the add-on's database, one per
+          signature, which no object could hold as it grows; the "sign" verb adds
+          one and the "entries" verb reads them, newest first.
 
           It is cluster-scoped: a verb is served on the objects of a cluster-scoped
           kind.
@@ -49,18 +54,21 @@ spec:
           metadata:
             type: object
           spec:
-            description: GreetingSpec is who to greet.
+            description: GuestbookSpec is the book.
             properties:
-              name:
-                description: Name is who is greeted.
+              closed:
+                description: Closed books take no more signatures; their entries stay.
+                type: boolean
+              title:
+                description: Title is what the book is for.
                 maxLength: 128
                 minLength: 1
                 type: string
             required:
-            - name
+            - title
             type: object
           status:
-            description: GreetingStatus is what the add-on made of the Greeting.
+            description: GuestbookStatus is what the add-on made of the Guestbook.
             properties:
               conditions:
                 items:
@@ -121,12 +129,9 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
-              message:
-                description: Message is the greeting.
-                type: string
               observedGeneration:
-                description: ObservedGeneration is the generation Message was written
-                  for.
+                description: ObservedGeneration is the generation the conditions were
+                  written for.
                 format: int64
                 type: integer
             type: object

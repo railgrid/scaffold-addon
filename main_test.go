@@ -18,15 +18,24 @@ package main
 
 import (
 	"testing"
+
+	"github.com/railgrid/railgrid/pkg/addons/sdk/database"
+	"github.com/railgrid/scaffold-addon/migrations"
 )
 
-// The add-on installs: what `run` generates from it before it serves is
-// generated here, so a mismatch that only the running add-on would report
-// fails `go test` instead. The API group in groupversion_info.go must be the
-// one of the CRDs in crds/ (doc.go's +groupName), and every verb must be on a
-// cluster-scoped kind of that group, by the plural the CRD declares.
+// The add-on installs and its database migrates: what `run` generates from
+// it before it serves is generated here, and its migrations are read as the
+// add-on reads them when it starts, so a mismatch that only the running
+// add-on would report fails `go test` instead. The API group in
+// groupversion_info.go must be the one of the CRDs in crds/ (doc.go's
+// +groupName), every verb must be on a cluster-scoped kind of that group, an
+// endpoint must be the name of no kind, and every migration is named
+// <version>_<name>.sql with a version of its own.
 func TestTheAddonInstalls(t *testing.T) {
-	if _, err := definition().Generate(); err != nil {
+	if _, err := definition(database.New(database.Options{Migrations: migrations.Files()})).Generate(); err != nil {
 		t.Fatalf("the add-on would not install: %v", err)
+	}
+	if err := database.CheckMigrations(migrations.Files()); err != nil {
+		t.Fatalf("the database would not migrate: %v", err)
 	}
 }

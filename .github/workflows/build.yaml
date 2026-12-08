@@ -1,7 +1,8 @@
 name: Build
 
-# Checks the add-on (generated code up to date, vet, tests, its pages'
-# typecheck and tests), then builds and pushes its image from the Dockerfile,
+# Checks the add-on (generated code up to date, vet, tests, the database's
+# against a Postgres service, its pages' typecheck and tests), then builds
+# and pushes its image from the Dockerfile,
 # whose first stage builds the pages. Pushes happen on main (latest +
 # sha-<commit>) and on v* tags (<tag> + latest); PRs run the checks only.
 #
@@ -24,6 +25,23 @@ jobs:
   check:
     name: Check
     runs-on: ubuntu-latest
+    # The tests of what the add-on does with its database run against this
+    # one: each makes a schema of its own and drops it.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: addon
+          POSTGRES_PASSWORD: addon
+          POSTGRES_DB: addon
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U addon"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      RAILGRID_TEST_POSTGRES_URL: postgres://addon:addon@localhost:5432/addon?sslmode=disable
     steps:
       - name: Check out repository
         uses: actions/checkout@v4

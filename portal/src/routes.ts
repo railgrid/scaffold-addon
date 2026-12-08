@@ -1,12 +1,11 @@
 // The add-on's pages, below its own page in the console (ctx.subPath):
 //
-//   ''  | 'greetings'      the list
+//   ''  | 'guestbooks'     the list
 //   'new'                  the create form
-//   'greetings/<name>'     one Greeting
+//   'guestbooks/<name>'    one Guestbook: its entries, and signing it
 //
-// Addon spec.ui (main.go) names 'greetings' as a page and as the route of the
-// greetings resource ('greetings/{name}'): keep them in step.
-
+// Addon spec.ui (main.go) names 'guestbooks' as a page and as the route of
+// the guestbooks resource ('guestbooks/{name}'): keep them in step.
 export type Route =
   | { page: 'list' }
   | { page: 'create' }
@@ -15,7 +14,7 @@ export type Route =
 export function parseRoute(subPath: string | undefined): Route {
   const parts = (subPath ?? '').split('?')[0].split('/').filter(Boolean)
   if (parts.length === 1 && parts[0] === 'new') return { page: 'create' }
-  if (parts.length === 2 && parts[0] === 'greetings') {
+  if (parts.length === 2 && parts[0] === 'guestbooks') {
     try {
       return { page: 'detail', name: decodeURIComponent(parts[1]) }
     } catch {
@@ -28,10 +27,10 @@ export function parseRoute(subPath: string | undefined): Route {
 export function routePath(route: Route): string {
   switch (route.page) {
     case 'list':
-      return 'greetings'
+      return 'guestbooks'
     case 'create':
       return 'new'
     case 'detail':
-      return `greetings/${encodeURIComponent(route.name)}`
+      return `guestbooks/${encodeURIComponent(route.name)}`
   }
 }

@@ -20,51 +20,55 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// ConditionReady is True once the add-on has written the Greeting's message.
+// ConditionReady is True while the Guestbook takes signatures, False once it
+// is closed.
 const ConditionReady = "Ready"
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:path=greetings,scope=Cluster
-// +kubebuilder:printcolumn:name="Message",type="string",JSONPath=".status.message"
+// +kubebuilder:resource:path=guestbooks,scope=Cluster
+// +kubebuilder:printcolumn:name="Title",type="string",JSONPath=".spec.title"
+// +kubebuilder:printcolumn:name="Closed",type="boolean",JSONPath=".spec.closed"
 // +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 
-// Greeting asks the add-on to greet somebody. The add-on's reconciler writes
-// the message into its status, and its "greet" verb says it to a caller.
+// Guestbook is a book people sign. The book itself is this object, in kcp:
+// what users manage. Its entries are rows of the add-on's database, one per
+// signature, which no object could hold as it grows; the "sign" verb adds
+// one and the "entries" verb reads them, newest first.
 //
 // It is cluster-scoped: a verb is served on the objects of a cluster-scoped
 // kind.
-type Greeting struct {
+type Guestbook struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec              GreetingSpec   `json:"spec,omitempty"`
-	Status            GreetingStatus `json:"status,omitempty"`
+	Spec              GuestbookSpec   `json:"spec,omitempty"`
+	Status            GuestbookStatus `json:"status,omitempty"`
 }
 
 // +kubebuilder:object:root=true
 
-// GreetingList is a list of Greetings.
-type GreetingList struct {
+// GuestbookList is a list of Guestbooks.
+type GuestbookList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []Greeting `json:"items"`
+	Items           []Guestbook `json:"items"`
 }
 
-// GreetingSpec is who to greet.
-type GreetingSpec struct {
-	// Name is who is greeted.
+// GuestbookSpec is the book.
+type GuestbookSpec struct {
+	// Title is what the book is for.
 	//
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=128
-	Name string `json:"name"`
+	Title string `json:"title"`
+	// Closed books take no more signatures; their entries stay.
+	// +optional
+	Closed bool `json:"closed,omitempty"`
 }
 
-// GreetingStatus is what the add-on made of the Greeting.
-type GreetingStatus struct {
-	// Message is the greeting.
-	// +optional
-	Message string `json:"message,omitempty"`
-	// ObservedGeneration is the generation Message was written for.
+// GuestbookStatus is what the add-on made of the Guestbook.
+type GuestbookStatus struct {
+	// ObservedGeneration is the generation the conditions were written for.
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 	// +optional

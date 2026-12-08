@@ -25,7 +25,7 @@ import (
 const (
 	// GroupName is the add-on's API group. An add-on made from this one
 	// changes it here and in doc.go, and nowhere else.
-	GroupName = "quickstart.railgrid.ai"
+	GroupName = "guestbook.railgrid.ai"
 	Version   = "v1alpha1"
 )
 
@@ -36,7 +36,7 @@ var (
 )
 
 func addKnownTypes(scheme *runtime.Scheme) error {
-	scheme.AddKnownTypes(SchemeGroupVersion, &Greeting{}, &GreetingList{})
+	scheme.AddKnownTypes(SchemeGroupVersion, &Guestbook{}, &GuestbookList{})
 	metav1.AddToGroupVersion(scheme, SchemeGroupVersion)
 	return nil
 }

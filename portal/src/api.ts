@@ -1,51 +1,56 @@
-// Every request of the add-on's pages: the Greetings of the workspace the
-// page is open in, read and written through kcp with the console's fetch
-// (ctx.fetch), which signs them as the person using the page. Nothing here
-// calls the global fetch: ctx.fetch refuses anything outside the workspace
-// and the bundle's own files, and adds the credential the bundle never sees.
-
+// Every request of the add-on's pages, through kcp with the console's fetch
+// (ctx.fetch), which signs them as the person using the page:
+//
+//   - the Guestbooks of the workspace, objects in kcp, with the kube client;
+//   - their entries, rows of the add-on's database, with the add-on's verbs
+//     on one book: POST .../guestbooks/<name>/sign and
+//     GET .../guestbooks/<name>/entries.
+//
+// Nothing here calls the global fetch: ctx.fetch refuses anything outside the
+// workspace and the bundle's own files, and adds the credential the bundle
+// never sees.
 import { createKubeClient, type KubeClient } from '@portal/portalkit/kube'
 import type { WatchTarget } from '@portal/portalkit/watch'
-import { greetings, type Greeting } from './addon'
+import { guestbooks, type EntriesPage, type Entry, type Guestbook } from './addon'
 import type { QuickstartContext } from './context'
 
-export interface GreetResult {
-  message: string
-  to: string
-}
-
-export interface GreetingsAPI {
+export interface GuestbooksAPI {
   kube: KubeClient
-  list(): Promise<Greeting[]>
-  get(name: string): Promise<Greeting>
-  create(greeting: Greeting): Promise<Greeting>
+  list(): Promise<Guestbook[]>
+  get(name: string): Promise<Guestbook>
+  create(book: Guestbook): Promise<Guestbook>
+  setClosed(name: string, closed: boolean): Promise<Guestbook>
   remove(name: string, uid?: string): Promise<void>
-  // greet calls the add-on's verb on one Greeting:
-  // POST /clusters/<cluster>/apis/<group>/<version>/greetings/<name>/greet
-  greet(name: string): Promise<GreetResult>
+  // sign adds the person's signature to the book (the sign verb).
+  sign(name: string, message: string): Promise<Entry>
+  // entries reads a page of the book's entries, newest first (the entries
+  // verb); before is the last entry of the page shown, for older ones.
+  entries(name: string, options?: { before?: number; limit?: number }): Promise<EntriesPage>
   // watchTarget is the collection a page watches to know when to read again.
   watchTarget(name?: string): WatchTarget
 }
 
-export function greetingsAPI(ctx: Pick<QuickstartContext, 'fetch' | 'cluster'>): GreetingsAPI {
-  const kube = createKubeClient({ fetch: ctx.fetch, cluster: ctx.cluster, fieldManager: 'quickstart-portal' })
+export function guestbooksAPI(ctx: Pick<QuickstartContext, 'fetch' | 'cluster'>): GuestbooksAPI {
+  const kube = createKubeClient({ fetch: ctx.fetch, cluster: ctx.cluster, fieldManager: 'guestbook-portal' })
+  const verb = async <T>(name: string, verbName: string, init: RequestInit, query?: Record<string, number | undefined>): Promise<T> => {
+    const response = await ctx.fetch(kube.verbPath(guestbooks, name, verbName, { query }), {
+      ...init,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    })
+    return verbResult<T>(response)
+  }
   return {
     kube,
-    list: () => kube.listAll<Greeting>(greetings),
-    get: name => kube.get<Greeting>(greetings, name),
-    create: greeting => kube.create<Greeting>(greetings, greeting),
+    list: () => kube.listAll<Guestbook>(guestbooks),
+    get: name => kube.get<Guestbook>(guestbooks, name),
+    create: book => kube.create<Guestbook>(guestbooks, book),
+    setClosed: (name, closed) => kube.patch<Guestbook>(guestbooks, name, { spec: { closed } }),
     async remove(name, uid) {
-      await kube.delete(greetings, name, uid ? { preconditions: { uid } } : {})
+      await kube.delete(guestbooks, name, uid ? { preconditions: { uid } } : {})
     },
-    async greet(name) {
-      const response = await ctx.fetch(kube.verbPath(greetings, name, 'greet'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ input: {} }),
-      })
-      return verbResult<GreetResult>(response)
-    },
-    watchTarget: name => ({ cluster: ctx.cluster, ref: greetings, ...(name ? { fieldSelector: `metadata.name=${name}` } : {}) }),
+    sign: (name, message) => verb<Entry>(name, 'sign', { method: 'POST', body: JSON.stringify({ input: { message } }) }),
+    entries: (name, options = {}) => verb<EntriesPage>(name, 'entries', { method: 'GET' }, { before: options.before, limit: options.limit }),
+    watchTarget: name => ({ cluster: ctx.cluster, ref: guestbooks, ...(name ? { fieldSelector: `metadata.name=${name}` } : {}) }),
   }
 }
 
