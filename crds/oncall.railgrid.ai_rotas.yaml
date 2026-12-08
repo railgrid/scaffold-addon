@@ -4,19 +4,25 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.16.5
-  name: greetings.quickstart.railgrid.ai
+  name: rotas.oncall.railgrid.ai
 spec:
-  group: quickstart.railgrid.ai
+  group: oncall.railgrid.ai
   names:
-    kind: Greeting
-    listKind: GreetingList
-    plural: greetings
-    singular: greeting
+    kind: Rota
+    listKind: RotaList
+    plural: rotas
+    singular: rota
   scope: Cluster
   versions:
   - additionalPrinterColumns:
-    - jsonPath: .status.message
-      name: Message
+    - jsonPath: .status.members
+      name: Members
+      type: integer
+    - jsonPath: .status.shifts
+      name: Shifts
+      type: integer
+    - jsonPath: .status.until
+      name: Until
       type: string
     - jsonPath: .metadata.creationTimestamp
       name: Age
@@ -25,11 +31,11 @@ spec:
     schema:
       openAPIV3Schema:
         description: |-
-          Greeting asks the add-on to greet somebody. The add-on's reconciler writes
-          the message into its status, and its "greet" verb says it to a caller.
-
-          It is cluster-scoped: a verb is served on the objects of a cluster-scoped
-          kind.
+          Rota is an on-call rota: who takes turns, from when, in shifts of how
+          long, for how many weeks. The rota is this object, in kcp: what users
+          manage. Its shifts are rows of the add-on's database, which the add-on's
+          reconciler plans from the spec; the add-on's backend answers who is on
+          call, across every Rota of the workspace.
         properties:
           apiVersion:
             description: |-
@@ -49,18 +55,51 @@ spec:
           metadata:
             type: object
           spec:
-            description: GreetingSpec is who to greet.
+            description: RotaSpec is the rota.
             properties:
-              name:
-                description: Name is who is greeted.
-                maxLength: 128
-                minLength: 1
+              members:
+                description: Members take turns, in this order.
+                items:
+                  description: RotaMember is one person who takes turns.
+                  properties:
+                    name:
+                      description: 'Name is who: a name the workspace knows them by.'
+                      maxLength: 128
+                      minLength: 1
+                      type: string
+                  required:
+                  - name
+                  type: object
+                maxItems: 50
+                minItems: 1
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              shiftHours:
+                default: 24
+                description: ShiftHours is how long a shift is.
+                format: int32
+                maximum: 168
+                minimum: 1
+                type: integer
+              start:
+                description: Start is when the first shift starts, RFC 3339 (2026-12-07T09:00:00Z).
+                format: date-time
                 type: string
+              weeks:
+                default: 4
+                description: Weeks is how far ahead shifts are planned.
+                format: int32
+                maximum: 12
+                minimum: 1
+                type: integer
             required:
-            - name
+            - members
+            - start
             type: object
           status:
-            description: GreetingStatus is what the add-on made of the Greeting.
+            description: RotaStatus is what the add-on planned.
             properties:
               conditions:
                 items:
@@ -121,14 +160,23 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
-              message:
-                description: Message is the greeting.
-                type: string
+              members:
+                description: Members is how many people take turns.
+                format: int32
+                type: integer
               observedGeneration:
-                description: ObservedGeneration is the generation Message was written
-                  for.
+                description: ObservedGeneration is the generation the shifts were
+                  planned for.
                 format: int64
                 type: integer
+              shifts:
+                description: Shifts is how many shifts are planned.
+                format: int32
+                type: integer
+              until:
+                description: Until is when the last planned shift ends.
+                format: date-time
+                type: string
             type: object
         type: object
     served: true

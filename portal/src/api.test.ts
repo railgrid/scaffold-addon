@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { greetingsAPI, verbResult } from './api'
+import { endpointResult, oncallAPI } from './api'
 
 // fakeFetch records what the pages would send through ctx.fetch.
 function fakeFetch(answer: (url: string, init?: RequestInit) => Response) {
@@ -13,41 +13,38 @@ function fakeFetch(answer: (url: string, init?: RequestInit) => Response) {
 }
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+const api = '/clusters/team1/apis/oncall.railgrid.ai/v1alpha1'
 
-describe('greetingsAPI', () => {
-  it('reads the workspace through ctx.fetch', async () => {
-    const { fetch, calls } = fakeFetch(() => json({ kind: 'GreetingList', metadata: {}, items: [{ metadata: { name: 'a' } }] }))
-    const api = greetingsAPI({ fetch, cluster: 'team1' })
-    const items = await api.list()
-    expect(items.map(g => g.metadata.name)).toEqual(['a'])
-    expect(calls[0].url).toMatch(/^\/clusters\/team1\/apis\/quickstart\.railgrid\.ai\/v1alpha1\/greetings(\?|$)/)
+describe('oncallAPI', () => {
+  it('reads the rotas through ctx.fetch', async () => {
+    const { fetch, calls } = fakeFetch(() => json({ kind: 'RotaList', metadata: {}, items: [{ metadata: { name: 'a' } }] }))
+    const items = await oncallAPI({ fetch, cluster: 'team1' }).list()
+    expect(items.map(r => r.metadata.name)).toEqual(['a'])
+    expect(calls[0].url.startsWith(`${api}/rotas`)).toBe(true)
   })
 
-  it('calls the greet verb and reads its result', async () => {
-    const { fetch, calls } = fakeFetch(() => json({ result: { message: 'Hello, World!', to: 'alice' } }))
-    const api = greetingsAPI({ fetch, cluster: 'team1' })
-    expect(await api.greet('hi')).toEqual({ message: 'Hello, World!', to: 'alice' })
-    expect(calls[0].url).toBe('/clusters/team1/apis/quickstart.railgrid.ai/v1alpha1/greetings/hi/greet')
-    expect(calls[0].init?.method).toBe('POST')
-    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ input: {} })
+  it('asks the backend for shifts: a GET of the shifts endpoint, the window in the query', async () => {
+    const { fetch, calls } = fakeFetch(() => json({ result: { from: 'f', to: 't', shifts: [{ rota: 'a', person: 'alice', start: 's', end: 'e' }] } }))
+    const out = await oncallAPI({ fetch, cluster: 'team1' }).shifts({ rota: 'a', from: new Date('2026-12-07T09:00:00.000Z'), to: new Date('2026-12-08T09:00:00.000Z') })
+    expect(out.shifts[0].person).toBe('alice')
+    expect(calls[0].init?.method).toBe('GET')
+    expect(calls[0].url).toBe(`${api}/shifts?from=2026-12-07T09%3A00%3A00Z&to=2026-12-08T09%3A00%3A00Z&rota=a`)
   })
 
-  it('deletes only the Greeting it was shown', async () => {
-    const { fetch, calls } = fakeFetch(() => json({ kind: 'Status', status: 'Success' }))
-    await greetingsAPI({ fetch, cluster: 'team1' }).remove('hi', 'uid-1')
-    expect(calls[0].init?.method).toBe('DELETE')
-    expect(JSON.parse(String(calls[0].init?.body))).toMatchObject({ preconditions: { uid: 'uid-1' } })
+  it('asks who is on call: the on-call endpoint, or one rota of it', async () => {
+    const { fetch, calls } = fakeFetch(() => json({ result: { at: 'now', onCall: [] } }))
+    const a = oncallAPI({ fetch, cluster: 'team1' })
+    await a.onCall()
+    await a.onCall('platform')
+    expect(calls.map(c => c.url)).toEqual([`${api}/on-call`, `${api}/on-call/platform`])
   })
 })
 
-describe('verbResult', () => {
+describe('endpointResult', () => {
   it('throws the add-on\'s error', async () => {
-    await expect(verbResult(json({ error: { code: 'NotFound', message: 'no Greeting x' } }, 404))).rejects.toThrow('no Greeting x')
+    await expect(endpointResult(json({ error: { code: 'Forbidden', message: 'you may not list rotas' } }, 403))).rejects.toThrow('you may not list rotas')
   })
   it('throws kcp\'s refusal', async () => {
-    await expect(verbResult(json({ kind: 'Status', message: 'forbidden: greetings/greet' }, 403))).rejects.toThrow('forbidden')
-  })
-  it('throws on a body that is not JSON', async () => {
-    await expect(verbResult(new Response('bad gateway', { status: 502, statusText: 'Bad Gateway' }))).rejects.toThrow('502')
+    await expect(endpointResult(json({ kind: 'Status', message: 'shifts is forbidden' }, 403))).rejects.toThrow('forbidden')
   })
 })

@@ -1,58 +1,72 @@
-// Every request of the add-on's pages: the Greetings of the workspace the
-// page is open in, read and written through kcp with the console's fetch
-// (ctx.fetch), which signs them as the person using the page. Nothing here
-// calls the global fetch: ctx.fetch refuses anything outside the workspace
-// and the bundle's own files, and adds the credential the bundle never sees.
-
-import { createKubeClient, type KubeClient } from '@portal/portalkit/kube'
+// Every request of the add-on's pages, through kcp with the console's fetch
+// (ctx.fetch), which signs them as the person using the page:
+//
+//   - the Rotas of the workspace, objects in kcp, with the kube client;
+//   - the add-on's backend: its endpoints, workspace resources of its API
+//     (GET .../shifts, GET .../on-call[/<rota>]), which kcp forwards to the
+//     add-on and the add-on answers from its database.
+//
+// Nothing here calls the global fetch: ctx.fetch refuses anything outside the
+// workspace and the bundle's own files, and adds the credential the bundle
+// never sees.
+import { createKubeClient, kubeResourcePath, type KubeClient, type KubeResourceRef } from '@portal/portalkit/kube'
 import type { WatchTarget } from '@portal/portalkit/watch'
-import { greetings, type Greeting } from './addon'
+import { onCallEndpoint, rotas, shiftsEndpoint, type Rota, type Shift } from './addon'
 import type { QuickstartContext } from './context'
 
-export interface GreetResult {
-  message: string
-  to: string
+export interface ShiftsQuery {
+  from?: Date
+  to?: Date
+  rota?: string
+  person?: string
 }
 
-export interface GreetingsAPI {
+export interface OncallAPI {
   kube: KubeClient
-  list(): Promise<Greeting[]>
-  get(name: string): Promise<Greeting>
-  create(greeting: Greeting): Promise<Greeting>
+  list(): Promise<Rota[]>
+  get(name: string): Promise<Rota>
+  create(rota: Rota): Promise<Rota>
   remove(name: string, uid?: string): Promise<void>
-  // greet calls the add-on's verb on one Greeting:
-  // POST /clusters/<cluster>/apis/<group>/<version>/greetings/<name>/greet
-  greet(name: string): Promise<GreetResult>
+  // shifts asks the backend for the shifts in a window (from now, a week,
+  // unset), of every Rota or one, of everyone or one person.
+  shifts(query?: ShiftsQuery): Promise<{ from: string; to: string; shifts: Shift[] }>
+  // onCall asks the backend who is on call now, on every Rota or one.
+  onCall(rota?: string): Promise<{ at: string; onCall: Shift[] }>
   // watchTarget is the collection a page watches to know when to read again.
   watchTarget(name?: string): WatchTarget
 }
 
-export function greetingsAPI(ctx: Pick<QuickstartContext, 'fetch' | 'cluster'>): GreetingsAPI {
-  const kube = createKubeClient({ fetch: ctx.fetch, cluster: ctx.cluster, fieldManager: 'quickstart-portal' })
+export function oncallAPI(ctx: Pick<QuickstartContext, 'fetch' | 'cluster'>): OncallAPI {
+  const kube = createKubeClient({ fetch: ctx.fetch, cluster: ctx.cluster, fieldManager: 'oncall-portal' })
+  // endpoint GETs one of the add-on's endpoints, or one object of it, and
+  // reads the answer as a verb's: the same envelope.
+  const endpoint = async <T>(ref: KubeResourceRef, name: string | undefined, query: Record<string, string | undefined>): Promise<T> => {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(query)) if (value) params.set(key, value)
+    const qs = params.toString()
+    const path = kubeResourcePath(ctx.cluster, ref, { name }) + (qs ? `?${qs}` : '')
+    return endpointResult<T>(await ctx.fetch(path, { method: 'GET', headers: { Accept: 'application/json' } }))
+  }
+  const time = (d?: Date) => (d ? d.toISOString().replace(/\.\d{3}Z$/, 'Z') : undefined)
   return {
     kube,
-    list: () => kube.listAll<Greeting>(greetings),
-    get: name => kube.get<Greeting>(greetings, name),
-    create: greeting => kube.create<Greeting>(greetings, greeting),
+    list: () => kube.listAll<Rota>(rotas),
+    get: name => kube.get<Rota>(rotas, name),
+    create: rota => kube.create<Rota>(rotas, rota),
     async remove(name, uid) {
-      await kube.delete(greetings, name, uid ? { preconditions: { uid } } : {})
+      await kube.delete(rotas, name, uid ? { preconditions: { uid } } : {})
     },
-    async greet(name) {
-      const response = await ctx.fetch(kube.verbPath(greetings, name, 'greet'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ input: {} }),
-      })
-      return verbResult<GreetResult>(response)
-    },
-    watchTarget: name => ({ cluster: ctx.cluster, ref: greetings, ...(name ? { fieldSelector: `metadata.name=${name}` } : {}) }),
+    shifts: (query = {}) => endpoint(shiftsEndpoint, undefined, { from: time(query.from), to: time(query.to), rota: query.rota, person: query.person }),
+    onCall: rota => endpoint(onCallEndpoint, rota, {}),
+    watchTarget: name => ({ cluster: ctx.cluster, ref: rotas, ...(name ? { fieldSelector: `metadata.name=${name}` } : {}) }),
   }
 }
 
-// verbResult reads the envelope every add-on verb answers with:
-// {"result": ...} or {"error": {"code", "message"}} (addon.Result and
-// addon.Fail in the SDK). kcp's own refusals are a Kubernetes Status.
-export async function verbResult<T>(response: Response): Promise<T> {
+// endpointResult reads the envelope the add-on's endpoints answer with, the
+// one its verbs answer with too: {"result": ...} or {"error": {"code",
+// "message"}} (addon.Result and addon.Fail in the SDK). kcp's own refusals
+// are a Kubernetes Status.
+export async function endpointResult<T>(response: Response): Promise<T> {
   const text = await response.text()
   let body: { result?: T; error?: { code?: string; message?: string }; message?: string } = {}
   try {

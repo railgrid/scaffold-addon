@@ -14,50 +14,44 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// The quickstart add-on: the smallest add-on that is a whole one, and the
-// one to start a new add-on from.
+// The oncall add-on: an add-on with a backend, a controller and a database,
+// the whole of what an add-on can be, and the one to start such an add-on
+// from.
 //
-//	apis/v1alpha1/   the API: one kind, Greeting
+//	apis/v1alpha1/   the API: one kind, Rota (who takes turns, from when)
 //	crds/            its CustomResourceDefinition, generated from the types
-//	controllers/     the reconciler that writes a Greeting's message
-//	main.go          the add-on: its kinds, its one verb, its reconcilers, its pages
-//	tools.go         its MCP tools: list_greetings and create_greeting
-//	portal/          its pages in the console: a Vite + Vue micro-frontend,
-//	                 built to portal/dist/main.js and embedded (make portal)
+//	migrations/      the database's schema: the planned shifts
+//	shifts/          the plan, and every statement made on the database
+//	controllers/     the reconciler: plans a Rota's shifts into the database
+//	                 when its spec changes, and says so in its status
+//	backend.go       the backend endpoints the pages call: shifts, on-call
+//	tools.go         its MCP tools: who_is_on_call and list_shifts
+//	main.go          the add-on: its kinds, endpoints, tools, reconciler,
+//	                 database and pages
+//	portal/          its pages in the console (make portal)
 //
-// It runs anywhere that reaches kcp and that kcp reaches, with the kubeconfig
-// of an add-on workspace:
+// A Rota is a kind: what users manage, in kcp. Its shifts are rows of the
+// add-on's Postgres (RAILGRID_ADDON_DATABASE_URL), derived from it by the
+// reconciler: a collection no object could hold, queried by time and person
+// across every Rota of a workspace. The backend serves those questions as
+// workspace resources of the add-on's API, reached through kcp:
 //
-//	quickstart run --url https://<where kcp reaches this server>
-//
-// That installs the API into the workspace, offers the add-on to the
-// organization's workspaces, and serves it. A workspace that binds it gets
-// Greetings: creating one has the add-on write its message, and
-//
-//	POST /clusters/<workspace>/apis/quickstart.railgrid.ai/v1alpha1/greetings/<name>/greet
-//
-// has it say so. Its tools are in the workspace's MCP endpoint, which the
-// hub serves at /services/mcp/clusters/<workspace>/mcp, as
-// <binding>__list_greetings and <binding>__create_greeting. Its pages are in
-// the console, below the add-on in the workspace's navigation: the list of
-// Greetings, one Greeting with its status and the greet verb, and a form to
-// create one.
+//	GET /clusters/<workspace>/apis/oncall.railgrid.ai/v1alpha1/shifts?from=&to=&rota=&person=
+//	GET /clusters/<workspace>/apis/oncall.railgrid.ai/v1alpha1/on-call[/<rota>][?at=]
 package main
 
 import (
 	"embed"
 	"io/fs"
-	"net/http"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 
 	extensionsv1alpha1 "github.com/railgrid/railgrid/apis/extensions/v1alpha1"
 	"github.com/railgrid/railgrid/pkg/addons/sdk/addon"
-	quickstartv1alpha1 "github.com/railgrid/scaffold-addon/apis/v1alpha1"
+	"github.com/railgrid/railgrid/pkg/addons/sdk/database"
+	oncallv1alpha1 "github.com/railgrid/scaffold-addon/apis/v1alpha1"
 	"github.com/railgrid/scaffold-addon/controllers"
+	"github.com/railgrid/scaffold-addon/migrations"
 )
 
 //go:embed crds/*.yaml
@@ -86,62 +80,37 @@ func portalFiles() fs.FS {
 	return files
 }
 
-var greetings = quickstartv1alpha1.SchemeGroupVersion.WithResource("greetings")
-
-// greet says a Greeting's message to whoever calls. kcp let the caller read
-// the Greeting before the call got here; the add-on reads it as itself.
-func greet(w http.ResponseWriter, r *http.Request, call addon.Call) {
-	object, err := call.Workspace.Resource(greetings).Get(r.Context(), call.Name, metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		addon.Fail(w, http.StatusNotFound, "NotFound", "no Greeting "+call.Name)
-		return
-	}
-	if err != nil {
-		addon.Fail(w, http.StatusBadGateway, "Unavailable", "reading the Greeting failed")
-		return
-	}
-	var greeting quickstartv1alpha1.Greeting
-	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(object.Object, &greeting); err != nil {
-		addon.Fail(w, http.StatusInternalServerError, "Internal", "the Greeting cannot be read")
-		return
-	}
-	addon.Result(w, map[string]any{
-		"message": controllers.Message(&greeting),
-		"to":      call.Caller.GetName(),
-	})
-}
+var rotas = oncallv1alpha1.SchemeGroupVersion.WithResource("rotas")
 
 func main() {
-	addon.Main(definition())
+	addon.Main(definition(database.New(database.Options{Migrations: migrations.Files()})))
 }
 
 // definition is the add-on: everything it is, in one value, which main runs
-// and main_test.go checks installs.
-func definition() addon.Addon {
+// and main_test.go checks installs. db is its database, which the add-on's
+// server starts.
+func definition(db *database.DB) addon.Addon {
 	return addon.Addon{
-		Name:        "quickstart",
-		Group:       quickstartv1alpha1.GroupName,
-		Version:     quickstartv1alpha1.Version,
-		AddToScheme: quickstartv1alpha1.AddToScheme,
+		Name:        "oncall",
+		Group:       oncallv1alpha1.GroupName,
+		Version:     oncallv1alpha1.Version,
+		AddToScheme: oncallv1alpha1.AddToScheme,
 		CRDs:        crds(),
 		Spec: extensionsv1alpha1.AddonSpec{
-			Description: "Greetings: the add-on new add-ons start from.",
+			Description: "On-call rotas and who is on call: the add-on with a backend, a controller and a database new ones start from.",
 		},
-		Verbs: []addon.Verb{
-			{Resource: "greetings", Name: "greet", Handle: greet},
-		},
-		Tools:       tools,
-		Controllers: []func(mcmanager.Manager) error{controllers.SetupGreetings},
-		// The pages. Paths are below the add-on's own page in the console;
-		// portal/src/routes.ts serves them.
+		Endpoints:    endpoints(db),
+		Tools:        tools(db),
+		Controllers:  []func(mcmanager.Manager) error{controllers.SetupRotas(db)},
+		Dependencies: []addon.Dependency{db},
 		UI: &addon.UI{
 			Files: portalFiles(),
 			Pages: []extensionsv1alpha1.AddonPage{
-				{DisplayName: "Greetings", Path: "greetings"},
+				{DisplayName: "On call", Path: "on-call"},
+				{DisplayName: "Rotas", Path: "rotas"},
 			},
-			// A Greeting an assistant cites in a reply links to its page.
 			ResourceRoutes: []extensionsv1alpha1.AddonResourceRoute{
-				{Resource: "greetings", PathTemplate: "greetings/{name}"},
+				{Resource: "rotas", PathTemplate: "rotas/{name}"},
 			},
 		},
 	}

@@ -6,25 +6,26 @@ import ConfirmDialog from '@portal/portalkit/ConfirmDialog.vue'
 import { resolveConfirm } from '@portal/portalkit/confirm'
 import { addonTargetHref, isPlainClick } from '@portal/addons/addonLinks'
 import { computed, onScopeDispose, ref, watch } from 'vue'
-import { greetingsAPI } from './api'
+import { oncallAPI } from './api'
 import { subscribeAssistant, type AssistantEvent, type QuickstartContext } from './context'
 import { parseRoute } from './routes'
-import GreetingCreate from './views/GreetingCreate.vue'
-import GreetingDetail from './views/GreetingDetail.vue'
-import GreetingList from './views/GreetingList.vue'
+import OnCall from './views/OnCall.vue'
+import RotaCreate from './views/RotaCreate.vue'
+import RotaDetail from './views/RotaDetail.vue'
+import RotaList from './views/RotaList.vue'
 
 const props = defineProps<{ ctx: QuickstartContext | null }>()
 
 const route = computed(() => parseRoute(props.ctx?.subPath))
 // A new workspace or a new transport is a new client; the pages read again.
-const api = computed(() => (props.ctx?.cluster ? greetingsAPI(props.ctx) : null))
+const api = computed(() => (props.ctx?.cluster ? oncallAPI(props.ctx) : null))
 // The key remounts the pages when the workspace changes, so nothing of one
 // workspace shows in another.
 const workspaceKey = computed(() => props.ctx?.cluster ?? '')
 
 watch(workspaceKey, () => resolveConfirm(false))
 
-// cited is the Greeting the person last opened from the assistant (a
+// cited is the Rota the person last opened from the assistant (a
 // resource citation in its reply, in the Agents overlay). The detail page
 // points it out and reads it again.
 const cited = ref<AssistantEvent | null>(null)
@@ -36,11 +37,11 @@ watch(
   () => {
     unsubscribe()
     unsubscribe = subscribeAssistant(props.ctx, event => {
-      if (event.type !== 'resource' || event.resource !== 'greetings') return false
+      if (event.type !== 'resource' || event.resource !== 'rotas') return false
       cited.value = { ...event }
       // Already showing it: the detail page reads it again, and the console
       // stays. Anywhere else the console navigates to event.path, the
-      // Greeting's page, which then shows it as cited.
+      // Rota's page, which then shows it as cited.
       return route.value.page === 'detail' && route.value.name === event.name
     })
   },
@@ -66,10 +67,10 @@ function go(path: string, event?: MouseEvent, options?: { replace?: boolean }): 
 
 <template>
   <div class="qs-app">
-    <p v-if="!ctx || !api" class="k-resource-page__subtitle">Select a workspace to see its greetings.</p>
+    <p v-if="!ctx || !api" class="k-resource-page__subtitle">Select a workspace to see who is on call.</p>
     <template v-else>
-      <GreetingCreate v-if="route.page === 'create'" :key="`${workspaceKey}:new`" :api="api" :href="href" :go="go" />
-      <GreetingDetail
+      <RotaCreate v-if="route.page === 'create'" :key="`${workspaceKey}:new`" :api="api" :href="href" :go="go" />
+      <RotaDetail
         v-else-if="route.page === 'detail'"
         :key="`${workspaceKey}:${route.name}`"
         :api="api"
@@ -80,7 +81,8 @@ function go(path: string, event?: MouseEvent, options?: { replace?: boolean }): 
         :go="go"
         @dismiss-cited="cited = null"
       />
-      <GreetingList v-else :key="`${workspaceKey}:list`" :api="api" :ctx="ctx" :href="href" :go="go" />
+      <RotaList v-else-if="route.page === 'list'" :key="`${workspaceKey}:list`" :api="api" :ctx="ctx" :href="href" :go="go" />
+      <OnCall v-else :key="`${workspaceKey}:on-call`" :api="api" :ctx="ctx" :href="href" :go="go" />
     </template>
     <ConfirmDialog />
   </div>
