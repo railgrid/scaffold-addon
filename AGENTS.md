@@ -3,48 +3,154 @@
 This repository is a **railgrid add-on**: an API of its own (Kubernetes-style
 kinds) that workspaces of a railgrid organization bind, served by this one Go
 binary. It was generated from the quickstart add-on of
-`github.com/railgrid/railgrid` (74d05fc5f99472b89a6fa679080f59d2d9d2b1bb) and is built on its SDK,
+`github.com/railgrid/railgrid` (4958d5044622) and is built on its SDK,
 `github.com/railgrid/railgrid/pkg/addons/sdk/addon`. Your job is usually to
-turn the example kind, `Greeting`, into the add-on the user wants.
+turn the example kind, `Greeting`, into the add-on the user wants, its pages
+in the console (`portal/`) included.
+
+## Working contract
+
+1. **Finish the whole job in one turn.** Do not stop to ask "shall I
+   continue?" or "do you want me to...?" between steps. Ask only when the
+   user must decide something you cannot (the API group they own, what a kind
+   means). Report once, at the end: what changed, the result of the checks.
+2. **A rename is done when nothing of the old name is left and it builds.**
+   After a rename, search for every old name (`grep` for `quickstart`,
+   `Greeting`, `greeting`, the old group) and fix each hit, then run the
+   checks below. Never report a rename as done before that.
+3. **Generated files are made by the generator, never by hand.** Never edit,
+   write from memory, or delete `apis/*/zz_generated.deepcopy.go` or
+   `crds/*.yaml` yourself. Change the Go types, then regenerate (see
+   "Generate"). Do not delete a generated file to "fix" a build: a missing
+   one breaks the build and the embedded CRDs.
+4. **Checks.** After every change: generate, then `go build ./...`,
+   `go vet ./...`, `go test ./...`, and for a change under `portal/`
+   `make portal` (typecheck and build) and `make portal-test`. All must pass
+   before you say you are done. If one fails, fix the cause and run them
+   again. `go test` includes `TestTheAddonInstalls` (`main_test.go`): it
+   fails when the Go API group, the CRDs' group, the verbs' resources and
+   the plurals in `UI.ResourceRoutes` disagree, which `go build` does not see and which stops
+   the running add-on.
+5. **Every failed edit is redone.** A file edit that was rejected (stale,
+   text not found) changed nothing: read the file again and redo it, with
+   `replace_file` when much of the file changes. Before reporting, check
+   each file you meant to change really changed.
+6. **Sandbox not ready?** If a command cannot run because the development
+   sandbox is not ready (no runtime, not synced), say so once, wait, and try
+   again. Do not work around it by writing generated files by hand or by
+   skipping the checks.
 
 ## Layout
 
 | Path | What it is |
 |------|------------|
-| `main.go` | The add-on as one `addon.Addon` value: name, API group and version, embedded CRDs, verbs, reconcilers, catalog text, claims. `addon.Main` turns it into the binary. |
-| `apis/v1alpha1/` | The Go types with kubebuilder markers. `zz_generated.deepcopy.go` is generated. |
-| `crds/` | One CustomResourceDefinition per kind, generated from the types and embedded into the binary. |
-| `controllers/` | The reconcilers. |
-| `tools.go` | The add-on's MCP tools, when it has any. |
+| `main.go` | The add-on as one `addon.Addon` value: name, API group and version, embedded CRDs, verbs, MCP tools, reconcilers, catalog text. `addon.Main` turns it into the binary. |
+| `apis/v1alpha1/doc.go` | Package doc and the `+groupName=` marker: the API group. |
+| `apis/v1alpha1/groupversion_info.go` | `GroupName`, `Version`, and `addKnownTypes`, which registers every kind and its list. |
+| `apis/v1alpha1/types_<kind>.go` | One file per kind: Go types with kubebuilder markers. |
+| `apis/v1alpha1/zz_generated.deepcopy.go` | Generated. |
+| `crds/<group>_<plural>.yaml` | Generated, one per kind, embedded into the binary. |
+| `controllers/<kind>.go` | The reconcilers. |
+| `tools.go` | The add-on's MCP tools. |
+| `portal/src/addon.ts` | The pages' view of the API: `GROUP`, `VERSION`, the resource refs (plurals), the kind's TypeScript type, `BUILD_NAME`, `elementTag`. |
+| `portal/src/api.ts` | Every request the pages make (list, get, create, delete, verbs), through `ctx.fetch`. |
+| `portal/src/routes.ts` | Which page a path below the add-on's page is. |
+| `portal/src/App.vue`, `portal/src/views/*.vue` | The pages. |
+| `portal/src/main.ts`, `element.ts`, `context.ts` | The custom element and the console's context. Rarely changed. |
+| `portal/src/portalkit/`, `portal/src/addons/`, `portal/src/lib/` | **Vendored** from railgrid's console. Never edit (see "Pages"). |
+| `portal/dist/` | Build output, embedded into the binary. Only `.gitkeep` is source. |
 
-Never hand-edit `crds/` or `zz_generated.deepcopy.go`: change the types and
-run `make generate`. Never write kcp `APIResourceSchema`s or `APIExport`s:
-`init` writes them from `crds/` every time it runs.
+Never write kcp `APIResourceSchema`s, `APIExport`s or other manifests: the
+binary installs the API from `crds/` every time it starts, and the pages'
+`ui` resource with it.
 
-## First: rename
+## Generate
 
-The scaffold still carries the quickstart's names. Change all of them before
-anything else:
+- **On a workstation or in CI** (the files may be written): `make generate`.
+- **In an App Studio sandbox** (`exec_command`): commands there must never
+  write project files. The sandbox's files are the project's working copy;
+  a command that writes or deletes one makes the sandbox refuse every further
+  command. So never run `make generate`, `go mod tidy`, `gofmt -w` or any
+  other writing command there. Instead:
+  1. `exec_command ["make", "generated"]`. It writes nothing and prints each
+     generated file that must change as `=== FILE <path>` followed by its
+     whole content, `=== DELETE <path>` for one that must go, and `=== END`.
+  2. Write each `=== FILE` with the file tools, content exactly as printed,
+     byte for byte (create the file, or replace it whole); delete each
+     `=== DELETE`. Do not rewrap, reformat or shorten anything.
+  3. Run `make generated` again: it must print only `=== END`. If it prints
+     a file again, your copy differs: write it again.
+  The first run installs `controller-gen` into `bin/` (not source) and can
+  take a few minutes; pass `timeoutSeconds` up to 600.
+- Dependencies: never `go mod tidy` in the sandbox. `go mod tidy -diff`
+  prints the change to `go.mod`/`go.sum` without writing it; apply it with
+  the file tools.
+- Formatting: `gofmt -l .` lists badly formatted files; fix them by hand.
+- The pages: `make portal` and `make portal-test` may run in the sandbox.
+  They write only `portal/node_modules` and `portal/dist/main.js`, which are
+  build output, never synced: never create, write or delete anything under
+  `portal/dist` or `portal/node_modules` with the file tools.
 
-1. **API group**: `GroupName` in `apis/v1alpha1/groupversion_info.go` and the
-   `+groupName=` marker in `apis/v1alpha1/doc.go`. Use a DNS name the user
-   owns (e.g. `widgets.example.com`). Never ship `quickstart.railgrid.ai`:
-   it belongs to the platform's own quickstart add-on.
-2. **Add-on name**: `Name: "quickstart"` in `main.go`, a DNS label. It names the
-   logs, the server's identity and the leader-election Lease.
-3. **Catalog text**: `Spec.Description` in `main.go`.
-4. **Module path**, if the repository is not `github.com/railgrid/scaffold-addon`:
-   `go mod edit -module <new>`, then replace `github.com/railgrid/scaffold-addon` in every import.
-5. `make generate`. It deletes `crds/` and writes it again, so the old
-   group's CRD file goes away.
+## Turn Greeting into your kind (in this order)
+
+Example: kind `Widget` (plural `widgets`) in group `widgets.example.com`,
+add-on name `widgets`. Use the user's names.
+
+1. **API group.** `apis/v1alpha1/groupversion_info.go`: `GroupName =
+   "widgets.example.com"`. `apis/v1alpha1/doc.go`: the comment and
+   `+groupName=widgets.example.com`. Both, the same value: the CRDs take
+   the group from doc.go, the add-on from `GroupName`. Never ship `quickstart.railgrid.ai`, and
+   never any `*.railgrid.ai` group.
+2. **Types.** Move `apis/v1alpha1/types_greeting.go` to
+   `apis/v1alpha1/types_widget.go` (`move_file`), then in it rename
+   `Greeting`→`Widget`, `GreetingList`→`WidgetList`, `GreetingSpec`→`WidgetSpec`,
+   `GreetingStatus`→`WidgetStatus`, and write the spec and status fields the
+   user wants. Keep the markers (`object:root`, `subresource:status`),
+   `ObservedGeneration` and `Conditions`, and name the plural yourself:
+   `+kubebuilder:resource:path=widgets,scope=Cluster`. Without `path`
+   controller-gen invents it (`Todo` becomes `todoes`), and every
+   `WithResource(...)` and verb `Resource` must be that exact plural.
+3. **Registration.** `groupversion_info.go`, `addKnownTypes`:
+   `&Widget{}, &WidgetList{}`.
+4. **Generate** (see above). This replaces `zz_generated.deepcopy.go` and
+   `crds/quickstart.railgrid.ai_greetings.yaml` with
+   `crds/widgets.example.com_widgets.yaml` (the old CRD is a `=== DELETE`).
+5. **Reconciler.** Move `controllers/greeting.go` to `controllers/widget.go`;
+   rename `GreetingReconciler`, `SetupGreetings`, `Message`, the controller
+   `Named(...)`, and every `quickstartv1alpha1.Greeting`. Write the real
+   reconcile logic (status only on change, `observedGeneration`, a `Ready`
+   condition).
+6. **main.go.** In `definition()`: `Name: "widgets"`; `Spec.Description`; the resource variable
+   (`greetings` → `widgets` via `.WithResource("widgets")`); each `Verbs`
+   entry's `Resource` and `Name` and its handler (`greet`); `Controllers`
+   (`controllers.SetupWidgets`); the package comment. The import alias
+   `quickstartv1alpha1` becomes e.g. `widgetsv1alpha1` everywhere.
+7. **tools.go.** Rename the tools (`list_greetings`, `create_greeting`),
+   their descriptions, input schemas, `greetingSummary`, `summarize`, and the
+   resource in `may`.
+8. **Module path**, only if asked: `go.mod`'s `module` line and every import
+   of the old module path.
+9. **Pages** (`portal/`, see "Pages"). `portal/src/addon.ts`: `GROUP` and
+   `VERSION` as in step 1, `greetings` → `widgets` (the plural, exactly),
+   the `Greeting` type and its helpers, `BUILD_NAME = 'widgets'`. Move
+   `portal/src/views/Greeting*.vue` to `Widget*.vue` (`move_file`) and
+   rename inside them, in `App.vue`, `api.ts` (`greetingsAPI`, the `greet`
+   verb) and `routes.ts` (the paths `greetings`, `greetings/<name>`). In
+   `main.go`, `UI.Pages` and `UI.ResourceRoutes` must name the same paths
+   and the plural `routes.ts` serves. `portal/package.json`: `name`. Then
+   `make portal`.
+10. **Search** for `quickstart`, `Greeting`, `greeting`, `greet` (unless you
+   kept that verb on purpose): no hit may remain outside `AGENTS.md` and the
+   vendored `portal/src/portalkit`, `portal/src/addons`, `portal/src/lib`.
+   Fix every hit in Go, TypeScript, Vue, YAML and README; a hit in
+   `groupversion_info.go` means step 1 is not done.
+11. **Checks** (contract 4). Then report.
 
 ## Add a kind
 
-1. Add `apis/v1alpha1/types_<kind>.go` with `+kubebuilder:object:root=true`,
-   `+kubebuilder:subresource:status` and a `Spec`/`Status` pair; copy
-   `types_greeting.go`.
-2. Register it and its list in `addKnownTypes` (`groupversion_info.go`).
-3. `make generate`. Every file in `crds/` is exported; nothing else is needed.
+1. `apis/v1alpha1/types_<kind>.go`, as in step 2 above.
+2. Register it and its list in `addKnownTypes`.
+3. Generate. Every file in `crds/` is installed; nothing else is needed.
 
 ## Add a verb
 
@@ -60,8 +166,6 @@ A verb is an action on one object:
    `call.Name` is the object, `call.Caller` who called, and `call.Workspace` a
    client of the caller's workspace **acting as the add-on**. kcp has already
    checked that the caller may use the verb and read the object.
-4. Verbs need `--url`/`RAILGRID_ADDON_URL` and the TLS variables below:
-   kcp forwards the calls to the add-on's server.
 
 ## Add an MCP tool
 
@@ -71,6 +175,70 @@ workspace's MCP endpoint as `<binding>__<tool>`. A tool runs as the add-on,
 and kcp only checked that the caller may reach the endpoint: **ask kcp first**
 whether the caller may do what the tool is about to do (`call.Allowed`, as
 `may` in `tools.go` does).
+
+## Pages (the UI)
+
+The add-on's pages run inside the railgrid console, in the console's own
+document, and look like the platform's own add-ons because they are built
+from the same parts. `portal/` is a Vite + Vue + TypeScript project that
+builds ONE classic script, `portal/dist/main.js`. The binary embeds it
+(`//go:embed all:portal/dist` in `main.go`) and serves it as the `ui`
+resource of the add-on's API; the console loads it and shows the element it
+defines. `UI` in `main.go` lists the pages in the console's navigation
+(`Pages`) and the page of one object (`ResourceRoutes`, where an object the
+assistant cites links to).
+
+Rules:
+
+1. **All requests go through `ctx.fetch`** (`api.ts`). It signs them as the
+   person using the page and reaches only `/clusters/<ctx.cluster>/...`
+   (the workspace: your kinds, `kubeVerbPath` for your verbs) and the
+   bundle's own files. Never call the global `fetch`, `XMLHttpRequest` or any
+   other address, never store or ask for a token. Lists, creates, updates
+   and deletes are the kube client (`createKubeClient` in `api.ts`); verbs
+   are a POST to `kube.verbPath(...)` with `{"input": ...}`.
+2. **Reuse the console's components, add no visual vocabulary.** Import
+   from `@portal/portalkit/...`: `ResourcePage` (every page's frame),
+   `ResourceTable`, `StatusBadge`, `ConditionsPanel`, `ResourceSectionCard`,
+   `ResourceBackLink`, `InlineNotification`, `ConfirmDialog` with
+   `confirmDialog` (never `window.confirm`), `toast`, `useWatchedCollection`
+   / `useWatchRefresh` (live data, no timers). Style with the console's
+   `k-*` classes (`k-btn`, `k-btn--primary`, `k-input`, `k-create-*`); keep
+   `style.css` to layout under `.qs-app`. Icons: `lucide-vue-next`.
+3. **The element's name is the console's.** `main.ts` defines
+   `elementTag(document.currentScript)`: the name in the `<script>`'s
+   `data-railgrid-element` attribute (an organization's add-on is named by
+   the hub, per build). Never hardcode a tag or call
+   `customElements.define` anywhere else. `BUILD_NAME` is only the fallback.
+4. **Vendored code.** `portal/src/portalkit`, `portal/src/addons` and
+   `portal/src/lib` are copies of railgrid's console source, imported as
+   `@portal/...`. Never edit them: a newer scaffold replaces them. If a
+   component is missing something, build it in your own `views/`.
+5. **Source vs build.** Source: `portal/src/**`, `package.json`,
+   `package-lock.json`, `vite.config.ts`, `tsconfig.json`, `env.d.ts`,
+   `portal/dist/.gitkeep`. Build output, never written by hand nor synced:
+   `portal/dist/main.js`, `portal/node_modules`.
+6. **Dependencies.** Avoid new ones: vue, lucide-vue-next and portalkit
+   cover pages. If one is unavoidable, `npm install` writes source, so in
+   the sandbox run it in a copy and write the result with the file tools:
+   `exec_command ["sh","-c","rm -rf /tmp/p && cp -r portal /tmp/p && cd /tmp/p && npm install --package-lock-only <pkg> >/dev/null && cat package.json && echo === && cat package-lock.json"]`.
+
+Add a page: a view in `portal/src/views/`, a case in `routes.ts`
+(`parseRoute`, `routePath`), its branch in `App.vue`, and, for a section of
+the navigation, an entry in `UI.Pages` in `main.go`. Add a kind's pages:
+its resource ref and type in `addon.ts`, its calls in `api.ts`, and a
+`UI.ResourceRoutes` entry whose `PathTemplate` is the path `routes.ts`
+parses (`<plural>/{name}`).
+
+The assistant (`context.ts`): `canAskAssistant(ctx)` says the console's
+assistant is there; `ctx.askAssistant?.(message)` opens it with `message`
+drafted for the person to send (see "Ask the assistant" in
+`views/GreetingDetail.vue`). `subscribeAssistant(ctx, handler)` in
+`App.vue` hears when the person opens one of your objects from the
+assistant's reply: return `true` when the page shows it itself (it already
+shows that object: read it again), `false` to let the console navigate to
+its route. Both are absent on an older console: always go through these
+helpers.
 
 ## Add a reconciler
 
@@ -101,9 +269,27 @@ time (leader election, handled by the SDK).
 4. **Serve verbs, nothing else.** The SDK serves only the declared verbs; do
    not add HTTP routes or a REST API. Lists, creates and updates are the
    kinds themselves, through kcp.
-5. **No manifests.** Do not write Kubernetes manifests to install the API:
-   `init` installs it.
-6. Keep `make verify-generate vet test build` passing; CI runs exactly these.
+5. Keep `make verify-generate vet test build` passing; CI runs exactly these.
+
+## Trying it in App Studio
+
+A project made from the "Add-on" Template has a **development add-on**
+(`<project>-dev`, "<project> (dev)" in the catalog), served by the sandbox
+with `go run . run` and bound in the project's workspace. Every synced Go or
+CRD change restarts it, and it re-installs its API: within a few minutes
+the new kinds, verbs and tools are served in the project's workspace. Try
+them there: create an object and read its status, call a verb, or use the
+MCP tools (`<binding>__<tool>`). A change that does not compile stops the
+add-on until it does: `get_runtime_logs` shows the compiler's error, and
+`go build ./...` through `exec_command` shows it too.
+
+The pages rebuild without a restart: the sandbox runs `vite build --watch`
+on `portal/` and the add-on serves `portal/dist` from disk
+(`RAILGRID_ADDON_UI_DIR`), so a synced page change is in the console within
+seconds (the console loads each new build itself). A page that does not
+build shows in `get_runtime_logs`; `exec_command ["make","portal"]` also
+runs the typecheck, which the watcher skips. The console shows a
+development add-on's pages to its authors only.
 
 ## Environment
 
@@ -115,8 +301,11 @@ time (leader election, handled by the SDK).
 | `RAILGRID_ADDON_KCP_CLIENT_CA_FILE` | CA of the client certificate kcp presents. Without it and the certificate, no forwarded call is served. |
 | `PORT` | Port the server listens on; 8080 if unset. |
 | `RAILGRID_METRICS_LISTEN` | Metrics address; `:9090` if unset, empty disables. |
+| `RAILGRID_ADDON_UI_DIR` | Development: serve the pages from this directory (`portal/dist`), read on every request, instead of the copy in the binary. |
 
-## Run it
+The platform sets all of them in its sandbox and in production.
+
+## Run it yourself
 
 `bin/addon` has three subcommands:
 
@@ -125,19 +314,15 @@ time (leader election, handled by the SDK).
   forwards verbs to, and the `Addon` object that offers it to the
   organization's workspaces). Run once with the author's own kubeconfig;
   `--write-kubeconfig` writes the kubeconfig of the identity the server runs as.
-- `serve`: serves the verbs and runs the reconcilers.
+- `serve`: serves the verbs, the tools and the pages, and runs the reconcilers.
 - `run --url URL`: `init`, then `serve`. This is what the container runs, with
   the server's kubeconfig, every time it starts: a new image is a new version
   of the API.
 
 ```sh
-make build
+make build   # the pages first (needs node and npm), then the binary
 RAILGRID_ADDON_KUBECONFIG=author.kubeconfig bin/addon init --url "$URL" --write-kubeconfig server.kubeconfig
 RAILGRID_ADDON_KUBECONFIG=server.kubeconfig RAILGRID_ADDON_URL="$URL" \
   RAILGRID_ADDON_TLS_CERT_FILE=tls.crt RAILGRID_ADDON_TLS_KEY_FILE=tls.key \
   RAILGRID_ADDON_KCP_CLIENT_CA_FILE=kcp-client-ca.crt bin/addon run
 ```
-
-`author.kubeconfig` points at `<hub>/clusters/<add-on workspace>` with a
-credential holding the authors' role there. A workspace that binds the add-on
-then gets its kinds; creating an object makes the reconciler write its status.
