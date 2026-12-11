@@ -3,7 +3,7 @@
 This repository is a **railgrid add-on**: an API of its own (Kubernetes-style
 kinds) that workspaces of a railgrid organization bind, served by this one Go
 binary. It was generated from the quickstart add-on of
-`github.com/railgrid/railgrid` (4958d5044622) and is built on its SDK,
+`github.com/railgrid/railgrid` (v0.4.0-rc.1) and is built on its SDK,
 `github.com/railgrid/railgrid/pkg/addons/sdk/addon`. Your job is usually to
 turn the example kind, `Greeting`, into the add-on the user wants, its pages
 in the console (`portal/`) included.
@@ -176,6 +176,66 @@ and kcp only checked that the caller may reach the endpoint: **ask kcp first**
 whether the caller may do what the tool is about to do (`call.Allowed`, as
 `may` in `tools.go` does).
 
+## Using another add-on
+
+An add-on can build on another one, a core add-on (`edges`, `code`,
+`infrastructure`, ...) or another add-on of the organization (`addon-...`):
+read its kinds and call its verbs, as itself, in the workspaces that bind both.
+
+1. **Declare it once**, in `Uses` in `main.go`. A `Use` names the add-on, its
+   API group and what is used of it; init turns it into `spec.requires` and
+   the claims, and refuses a claim on a group no required add-on serves:
+
+   ```go
+   Uses: []addon.Use{{
+       Addon: "edges", Group: "edges.railgrid.ai",
+       Resources: []addon.UsedResource{
+           {Resource: "kubernetesclusters", Verbs: []string{"get", "list", "watch"}},
+           {Resource: "kubernetesclusters/k8s", Verbs: []string{"get"}}, // a verb: <plural>/<verb>
+       },
+   }},
+   ```
+
+   A verb's Kubernetes verb is the one kcp names its HTTP method with: `get`
+   for a GET, `create` for a POST, `update`, `patch`, `delete`. A verb needs
+   its kind with `get` beside it: the other add-on asks whether you may get
+   the object. Do not put that group in `Claims` too.
+2. **What binding grants.** A workspace binds this add-on only where the
+   other one is bound. Binding it there accepts what it claims and lets its
+   server use exactly that in that workspace: nothing more, nowhere else. A
+   claim added later applies on the next init, with no re-bind. The add-on
+   runs with the identity the hub minted (`railgrid-addon-server`); one made
+   with `--write-kubeconfig` reads the kinds but is refused the verbs.
+3. **Read its kinds** with the workspace's client: in a reconciler
+   `cl, _ := mgr.GetCluster(ctx, req.ClusterName)` and `cl.GetClient()` with
+   `unstructured.Unstructured`, or `dynamic.NewForConfig(cl.GetConfig())`; in
+   a verb `call.Workspace`. Both are the add-on's own export, so they serve
+   the claimed kinds of bound workspaces only.
+4. **Call its verb** with `verbcall.Call(ctx, config, gvr, name, verb, in,
+   &out)` (`verbcall.Do` for one that answers with a stream or a page), where
+   `config` is `cl.GetConfig()` or `call.Config`.
+
+### Edges: CPU and memory of a workspace's clusters
+
+`github.com/railgrid/railgrid/pkg/addons/sdk/edges` has it ready:
+`Uses: []addon.Use{edges.UseKubernetesClusters()}`. A reconciler of a kind of
+yours (one object per tracked cluster, say) then:
+
+- lists the workspace's `edges.KubernetesClusters` (dynamic client on
+  `cl.GetConfig()`), and skips one whose `status.connected` is false;
+- builds a client of the edge cluster with
+  `cfg, _ := edges.KubernetesConfig(cl.GetConfig(), name)` and
+  `kubernetes.NewForConfig(cfg)`: capacity and allocatable from
+  `CoreV1().Nodes().List`, usage from the metrics API
+  (`/apis/metrics.k8s.io/v1beta1/nodes`, a dynamic client on the same
+  `cfg`) when the cluster serves it; a cluster without metrics-server answers
+  404 there, which is "no usage", not an error;
+- keeps the latest sample in the object's `status` and, with a database,
+  appends every sample to a table keyed by workspace and cluster;
+- returns `ctrl.Result{RequeueAfter: time.Minute}`: an edge cluster cannot be
+  watched from here, so this is the one place a reconciler paces a poll. An
+  edge with no agent answers 502: record it in a condition and requeue.
+
 ## Pages (the UI)
 
 The add-on's pages run inside the railgrid console, in the console's own
@@ -264,8 +324,8 @@ time (leader election, handled by the SDK).
    caller's credential. It can reach its own kinds there and what it claims,
    nothing else. Anything more (e.g. `Secrets` with a label, another add-on's
    kinds) is declared: `Claims` (`install.Claim`; a claim on core `secrets` must
-   set `MatchLabels`) or `Spec.Requires` for another add-on. Ask for the
-   least that works.
+   set `MatchLabels`) or `Uses` for another add-on (see "Using another
+   add-on"). Ask for the least that works.
 4. **Serve verbs, nothing else.** The SDK serves only the declared verbs; do
    not add HTTP routes or a REST API. Lists, creates and updates are the
    kinds themselves, through kcp.
@@ -291,12 +351,33 @@ build shows in `get_runtime_logs`; `exec_command ["make","portal"]` also
 runs the typecheck, which the watcher skips. The console shows a
 development add-on's pages to its authors only.
 
+## Shipping it from App Studio
+
+Shipping is promoting the project in its Publishing tab, like any App Studio
+project: there is no other way to production. Commit; the workflow builds
+`ghcr.io/<owner>/<repo>/addon:sha-<commit>`, and once that build succeeded a
+workspace admin deploys the commit. The first promotion asks the hub, as
+that admin, for the **production add-on** (`<project>-prod`, under the
+project's name in the catalog), and App Studio runs the image, pinned by its
+digest, as the Instance `<project>-prod` with the add-on server's
+kubeconfig. The server installs its API (and applies its migrations) and
+publishes the add-on to the organization's workspaces when it starts; a
+later promotion rolls the same Instance to the new commit. Promoting an older
+release than the one in production rolls back the code, not the API or the
+data: the older server re-installs its older API and serves on over a
+database whose newer migrations it does not know. Make every migration one
+the previous release can run against.
+
+The project's workspace keeps the development add-on bound; other workspaces
+bind the production one. Members of a workspace see a new build of the
+pages once an admin of that workspace approved it.
+
 ## Environment
 
 | Variable | Meaning |
 |----------|---------|
 | `RAILGRID_ADDON_KUBECONFIG` | Kubeconfig of the add-on's identity in its add-on workspace (`KUBECONFIG` if unset). |
-| `RAILGRID_ADDON_URL` | Address kcp reaches this server at; same as `--url`. Required when there are verbs. |
+| `RAILGRID_ADDON_URL` | Address kcp reaches this server at; same as `--url`. Required when kcp forwards calls to the server (verbs, endpoints, MCP tools including generated read tools, or pages). |
 | `RAILGRID_ADDON_TLS_CERT_FILE`, `RAILGRID_ADDON_TLS_KEY_FILE` | The server's certificate, one kcp trusts. |
 | `RAILGRID_ADDON_KCP_CLIENT_CA_FILE` | CA of the client certificate kcp presents. Without it and the certificate, no forwarded call is served. |
 | `PORT` | Port the server listens on; 8080 if unset. |

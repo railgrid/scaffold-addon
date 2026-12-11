@@ -1,7 +1,7 @@
 # A railgrid add-on. `make help` lists the targets.
 #
 # Generated from the quickstart add-on of github.com/railgrid/railgrid
-# (4958d5044622, commit 185168fd03448457d6593216d5a44711b77f2f10).
+# (v0.4.0-rc.1, commit b2cc51c9a07acea39498024cddaa93c4c9aebc40).
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := build

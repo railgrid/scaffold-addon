@@ -16,6 +16,13 @@ import type { AddonFetch } from './addonFetch'
 import type { AddonResourceRoutes } from './addonResourceRoutes'
 import type { AssistantEventHandler } from './assistantEvents'
 import type { AddonOverlay } from './overlayContext'
+import type { PageViewState } from './pageContext'
+
+export interface AgentThreadReturn {
+  href: string
+  navigate: () => void
+  claim: () => (() => void) | void
+}
 
 export interface AddonContext {
   // addon is the add-on's name, as the workspace bound it.
@@ -71,6 +78,15 @@ export interface AddonContext {
   // overlay, an add-on page's askAssistant, to draft. Optional, and only the
   // agents add-on's.
   takeChatHandoff?: (agent: string) => string | undefined
+  // takeChatHandoffPayload takes, once, a message plus optional pinned skills
+  // and inline content parts left by another console surface (e.g. Home DashboardAgentComposer).
+  takeChatHandoffPayload?: (agent: string) => {
+    text: string
+    skills?: string[]
+    contentParts?: Array<{ type: 'text'; text: string } | { type: 'skill'; skillID: string }>
+    model?: string
+    reasoningEffortByModel?: Record<string, string>
+  } | undefined
   // assistantAvailable says askAssistant opens the Agents overlay: the
   // workspace has bound the agents add-on, and this is not its own page.
   // The host sets a new context when it changes.
@@ -88,10 +104,24 @@ export interface AddonContext {
   // the console goes to `path` below basePath as usual. Returns the
   // function that removes the handler; the context's end removes them all.
   onAssistantEvent?: (handler: AssistantEventHandler) => () => void
+  // publishViewState reports the add-on page's bounded live editor state
+  // (selected elements, cursor/range, dirty/edits counters) so the Agents
+  // overlay can attach it as untrusted reference data when a user sends a
+  // message over this page. Optional: an older host has none.
+  publishViewState?: (state: PageViewState | null) => void
   // overlay is set when the element is mounted as the console's Agents
   // overlay over another page rather than as the add-on's own page
   // (overlayContext.ts). Optional, and only the agents add-on's.
   overlay?: AddonOverlay
+  // setFullBleed asks the console to give this add-on's page the full
+  // viewport content area (no outer scrollbars or page padding), for
+  // split-pane workbenches and chat surfaces. Optional: an older host has
+  // none. Resets to false when the page detaches.
+  setFullBleed?: (fullBleed: boolean) => void
+  // agentThreadReturn is set when the person opened this page from an agent
+  // thread citation (`fromThread`), so the add-on's detail page may claim the
+  // return link in its own back-link slot instead of the host's fallback bar.
+  agentThreadReturn?: AgentThreadReturn
 }
 
 // ConsolePage is a console page an add-on may link to: the workspace's home
