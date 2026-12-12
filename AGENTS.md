@@ -6,7 +6,7 @@ railgrid organization bind, served by this one Go binary; a reconciler that
 derives rows of its Postgres from the kinds; and backend endpoints that its
 pages, its MCP tools and anyone kcp lets use them ask questions no single
 object answers. It was generated from the oncall add-on of
-`github.com/railgrid/railgrid` (v0.4.0-rc.4, the scaffold's
+`github.com/railgrid/railgrid` (v0.4.0-rc.5, the scaffold's
 `backend` flavour) and is built on its SDK:
 `github.com/railgrid/railgrid/pkg/addons/sdk/addon` and `.../sdk/database`.
 Your job is usually to turn the example (the kind `Rota`, the shifts its
@@ -340,17 +340,39 @@ Rules:
    `ResourceBackLink`, `InlineNotification`, `ConfirmDialog` with
    `confirmDialog` (never `window.confirm`), `toast`, `useWatchedCollection`
    / `useWatchRefresh` (live data, no timers). Style with the console's
-   `k-*` classes (`k-btn`, `k-btn--primary`, `k-input`, `k-create-*`); keep
-   `style.css` to layout under `.qs-app`. Icons: `lucide-vue-next`.
+   `k-*` classes (`k-card`, `k-table`, `k-input`, `k-create-*`, `k-badge`,
+   `k-eyebrow`, `k-kpi`); always pair `.k-btn` with a variant
+   (`.k-btn--primary`, `.k-btn--ghost`, `.k-btn--text`, `.k-btn--danger`)—bare
+   `.k-btn` has a transparent border and background. Keep `style.css`
+   formatted and scoped under `.qs-app` (or your root class), using exact
+   console tokens (light theme is default; never invent `--color-border` or
+   dark `#171827`/`#2c2d43` fallbacks):
+   - Surfaces: `--color-surface` (canvas), `--color-surface-raised` (cards),
+     `--color-surface-overlay` (recessed fills), `--color-surface-hover`
+   - Borders: `--color-border-subtle` (cards/dividers),
+     `--color-border-default` (inputs/ghost buttons)
+   - Text & accents: `--color-text-primary`, `--color-text-secondary`,
+     `--color-text-muted`, `--color-accent`, `--color-accent-subtle`,
+     `--color-on-accent`, `--color-success`, `--color-warning`, `--color-danger`
+   - Radii: cards `6px`, controls `4px`, badges `3px`. Add
+     `padding-bottom: 72px` on chat/page shells so bottom-right controls stay
+     clear of the console's floating assistant button. Icons: `lucide-vue-next`.
+   For conversational pages (`Uses: agents`), import `@portal/agentkit/agentClient`
+   (`createAgentChatClient`, `projectAgentTurns` — unwraps `sessions`/`items`,
+   filters empty commentary items, formats tool JSON, and aggregates
+   `data.sources` across tool calls), `@portal/agentkit/{AIConversationTurn,AIMessage,AITranscriptActivity,AIResourceReferences,AIConversationComposer}.vue`,
+   and `@portal/agentkit/resourceCitations` (`indexCitedObjects`,
+   `renderResourceCitations`).
 3. **The element's name is the console's.** `main.ts` defines
    `elementTag(document.currentScript)`: the name in the `<script>`'s
    `data-railgrid-element` attribute (an organization's add-on is named by
    the hub, per build). Never hardcode a tag or call
    `customElements.define` anywhere else. `BUILD_NAME` is only the fallback.
-4. **Vendored code.** `portal/src/portalkit`, `portal/src/addons` and
-   `portal/src/lib` are copies of railgrid's console source, imported as
-   `@portal/...`. Never edit them: a newer scaffold replaces them. If a
-   component is missing something, build it in your own `views/`.
+4. **Vendored code.** `portal/src/portalkit`, `portal/src/agentkit`,
+   `portal/src/addons` and `portal/src/lib` are copies of railgrid's console
+   source, imported as `@portal/...`. Never edit them: a newer scaffold
+   replaces them. If a component is missing something, build it in your own
+   `views/`.
 5. **Source vs build.** Source: `portal/src/**`, `package.json`,
    `package-lock.json`, `vite.config.ts`, `tsconfig.json`, `env.d.ts`,
    `portal/dist/.gitkeep`. Build output, never written by hand nor synced:
