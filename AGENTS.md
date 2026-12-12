@@ -4,7 +4,7 @@ This repository is a **railgrid add-on with a database**: an API of its own
 (Kubernetes-style kinds) that workspaces of a railgrid organization bind,
 served by this one Go binary, which keeps what does not fit an object in
 Postgres. It was generated from the guestbook add-on of
-`github.com/railgrid/railgrid` (v0.4.0-rc.2, the scaffold's
+`github.com/railgrid/railgrid` (v0.4.0-rc.3, the scaffold's
 `database` flavour) and is built on its SDK:
 `github.com/railgrid/railgrid/pkg/addons/sdk/addon` and `.../sdk/database`.
 Your job is usually to turn the example (the kind `Guestbook`, and its
