@@ -52,7 +52,7 @@ replace (
 )
 
 require (
-	github.com/railgrid/railgrid v0.4.0-rc.4
+	github.com/railgrid/railgrid v0.4.0-rc.5
 	k8s.io/api v0.37.0
 	k8s.io/apimachinery v0.37.0
 	k8s.io/klog/v2 v2.140.0
