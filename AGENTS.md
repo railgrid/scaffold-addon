@@ -6,7 +6,7 @@ railgrid organization bind, served by this one Go binary; a reconciler that
 derives rows of its Postgres from the kinds; and backend endpoints that its
 pages, its MCP tools and anyone kcp lets use them ask questions no single
 object answers. It was generated from the oncall add-on of
-`github.com/railgrid/railgrid` (v0.4.0-rc.2, the scaffold's
+`github.com/railgrid/railgrid` (v0.4.0-rc.3, the scaffold's
 `backend` flavour) and is built on its SDK:
 `github.com/railgrid/railgrid/pkg/addons/sdk/addon` and `.../sdk/database`.
 Your job is usually to turn the example (the kind `Rota`, the shifts its
