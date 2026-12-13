@@ -12,7 +12,7 @@ one book with its entries and a form to sign it, a create form).
 
 This repository is generated from the guestbook add-on in
 `github.com/railgrid/railgrid` (`pkg/addons/quickstart-database`,
-v0.4.0-rc.10, commit `65a42bf51de005a0a58639baf2055bf9aaeb8606`), the scaffold's `database`
+v0.4.0-rc.11, commit `ef470d31aa33e8c12385e06924d612d908bed7c3`), the scaffold's `database`
 flavour. Do not send changes here; change the add-on there. Copy this
 repository (or seed a project from it) to start your own add-on.
 
