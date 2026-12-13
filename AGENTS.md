@@ -3,7 +3,7 @@
 This repository is a **railgrid add-on**: an API of its own (Kubernetes-style
 kinds) that workspaces of a railgrid organization bind, served by this one Go
 binary. It was generated from the quickstart add-on of
-`github.com/railgrid/railgrid` (v0.4.0-rc.7) and is built on its SDK,
+`github.com/railgrid/railgrid` (v0.4.0-rc.8) and is built on its SDK,
 `github.com/railgrid/railgrid/pkg/addons/sdk/addon`. Your job is usually to
 turn the example kind, `Greeting`, into the add-on the user wants, its pages
 in the console (`portal/`) included.
@@ -280,12 +280,14 @@ Rules:
    - Radii: cards `6px`, controls `4px`, badges `3px`. Add
      `padding-bottom: 72px` on chat/page shells so bottom-right controls stay
      clear of the console's floating assistant button. Icons: `lucide-vue-next`.
-   For conversational pages (`Uses: agents`), import `@portal/agentkit/agentClient`
-   (`createAgentChatClient`, `projectAgentTurns` — unwraps `sessions`/`items`,
-   filters empty commentary items, formats tool JSON, and aggregates
-   `data.sources` across tool calls), `@portal/agentkit/{AIConversationTurn,AIMessage,AITranscriptActivity,AIResourceReferences,AIConversationComposer}.vue`,
-   and `@portal/agentkit/resourceCitations` (`indexCitedObjects`,
-   `renderResourceCitations`).
+   For conversational pages (`Uses: agents`), prefer `useAgentThread` from
+   `@portal/agentkit/thread` + `<AgentThread>` from
+   `@portal/agentkit/AgentThread.vue` (with `#composer`, `#tool-call`,
+   `#message-actions`, `#request`, and `#empty` slots — handling snapshots, SSE
+   reconnects, GFM Markdown, `[name](#resource=o_...)` citations, approvals,
+   and `render_ui` widgets automatically). `<AgentMarkdown>`,
+   `<AgentRequestCard>`, `<AgentGenerativeUIView>`, `@portal/agentkit/markdown`,
+   and `@portal/agentkit/agentClient` are also vendored for custom views.
 3. **The element's name is the console's.** `main.ts` defines
    `elementTag(document.currentScript)`: the name in the `<script>`'s
    `data-railgrid-element` attribute (an organization's add-on is named by
