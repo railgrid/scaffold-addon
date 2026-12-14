@@ -1,7 +1,7 @@
 # A railgrid add-on. `make help` lists the targets.
 #
 # Generated from the quickstart add-on of github.com/railgrid/railgrid
-# (v0.4.0-rc.11, commit ef470d31aa33e8c12385e06924d612d908bed7c3).
+# (v0.4.0-rc.12, commit be63b1e29cd2b739fb60749a34e6e942f092ffed).
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := build
@@ -40,7 +40,7 @@ generate: $(CONTROLLER_GEN) ## Regenerate apis/*/zz_generated.deepcopy.go and cr
 	$(CONTROLLER_GEN) crd paths=./apis/... output:crd:artifacts:config=crds
 
 # generated: `make generate` for where the source must not be written (an
-# App Studio sandbox). In a file of its own, so a project made from an
+# a project sandbox). In a file of its own, so a project made from an
 # earlier scaffold can take it as it is.
 include generated.mk
 
