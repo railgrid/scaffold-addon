@@ -3,7 +3,7 @@
 This repository is a **railgrid add-on**: an API of its own (Kubernetes-style
 kinds) that workspaces of a railgrid organization bind, served by this one Go
 binary. It was generated from the quickstart add-on of
-`github.com/railgrid/railgrid` (v0.4.0-rc.11) and is built on its SDK,
+`github.com/railgrid/railgrid` (v0.4.0-rc.12) and is built on its SDK,
 `github.com/railgrid/railgrid/pkg/addons/sdk/addon`. Your job is usually to
 turn the example kind, `Greeting`, into the add-on the user wants, its pages
 in the console (`portal/`) included.
@@ -33,7 +33,7 @@ in the console (`portal/`) included.
    the running add-on.
 5. **Every failed edit is redone.** A file edit that was rejected (stale,
    text not found) changed nothing: read the file again and redo it, with
-   `replace_file` when much of the file changes. Before reporting, check
+   `apps__write_file` when much of the file changes. Before reporting, check
    each file you meant to change really changed.
 6. **Sandbox not ready?** If a command cannot run because the development
    sandbox is not ready (no runtime, not synced), say so once, wait, and try
@@ -67,12 +67,12 @@ binary installs the API from `crds/` every time it starts, and the pages'
 ## Generate
 
 - **On a workstation or in CI** (the files may be written): `make generate`.
-- **In an App Studio sandbox** (`exec_command`): commands there must never
+- **In a project sandbox** (`apps__exec_development`): commands there must never
   write project files. The sandbox's files are the project's working copy;
   a command that writes or deletes one makes the sandbox refuse every further
   command. So never run `make generate`, `go mod tidy`, `gofmt -w` or any
   other writing command there. Instead:
-  1. `exec_command ["make", "generated"]`. It writes nothing and prints each
+  1. `apps__exec_development` with `argv: ["make", "generated"]`. It writes nothing and prints each
      generated file that must change as `=== FILE <path>` followed by its
      whole content, `=== DELETE <path>` for one that must go, and `=== END`.
   2. Write each `=== FILE` with the file tools, content exactly as printed,
@@ -305,7 +305,7 @@ Rules:
 6. **Dependencies.** Avoid new ones: vue, lucide-vue-next and portalkit
    cover pages. If one is unavoidable, `npm install` writes source, so in
    the sandbox run it in a copy and write the result with the file tools:
-   `exec_command ["sh","-c","rm -rf /tmp/p && cp -r portal /tmp/p && cd /tmp/p && npm install --package-lock-only <pkg> >/dev/null && cat package.json && echo === && cat package-lock.json"]`.
+   `apps__exec_development` with `argv: ["sh","-c","rm -rf /tmp/p && cp -r portal /tmp/p && cd /tmp/p && npm install --package-lock-only <pkg> >/dev/null && cat package.json && echo === && cat package-lock.json"]`.
 
 Add a page: a view in `portal/src/views/`, a case in `routes.ts`
 (`parseRoute`, `routePath`), its branch in `App.vue`, and, for a section of
@@ -355,7 +355,7 @@ time (leader election, handled by the SDK).
    kinds themselves, through kcp.
 5. Keep `make verify-generate vet test build` passing; CI runs exactly these.
 
-## Trying it in App Studio
+## Trying it in Railgrid
 
 A project made from the "Add-on" Template has a **development add-on**
 (`<project>-dev`, "<project> (dev)" in the catalog), served by the sandbox
@@ -364,25 +364,25 @@ CRD change restarts it, and it re-installs its API: within a few minutes
 the new kinds, verbs and tools are served in the project's workspace. Try
 them there: create an object and read its status, call a verb, or use the
 MCP tools (`<binding>__<tool>`). A change that does not compile stops the
-add-on until it does: `get_runtime_logs` shows the compiler's error, and
-`go build ./...` through `exec_command` shows it too.
+add-on until it does: `apps__development_logs` shows the compiler's error, and
+`go build ./...` through `apps__exec_development` shows it too.
 
 The pages rebuild without a restart: the sandbox runs `vite build --watch`
 on `portal/` and the add-on serves `portal/dist` from disk
 (`RAILGRID_ADDON_UI_DIR`), so a synced page change is in the console within
 seconds (the console loads each new build itself). A page that does not
-build shows in `get_runtime_logs`; `exec_command ["make","portal"]` also
+build shows in `apps__development_logs`; `apps__exec_development` (`["make", "portal"]`) also
 runs the typecheck, which the watcher skips. The console shows a
 development add-on's pages to its authors only.
 
-## Shipping it from App Studio
+## Shipping it from Railgrid
 
-Shipping is promoting the project in its Publishing tab, like any App Studio
+Shipping is promoting the project in its Publishing tab, like any Railgrid
 project: there is no other way to production. Commit; the workflow builds
 `ghcr.io/<owner>/<repo>/addon:sha-<commit>`, and once that build succeeded a
 workspace admin deploys the commit. The first promotion asks the hub, as
 that admin, for the **production add-on** (`<project>-prod`, under the
-project's name in the catalog), and App Studio runs the image, pinned by its
+project's name in the catalog), and Railgrid runs the image, pinned by its
 digest, as the Instance `<project>-prod` with the add-on server's
 kubeconfig. The server installs its API (and applies its migrations) and
 publishes the add-on to the organization's workspaces when it starts; a
