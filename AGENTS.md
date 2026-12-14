@@ -6,7 +6,7 @@ railgrid organization bind, served by this one Go binary; a reconciler that
 derives rows of its Postgres from the kinds; and backend endpoints that its
 pages, its MCP tools and anyone kcp lets use them ask questions no single
 object answers. It was generated from the oncall add-on of
-`github.com/railgrid/railgrid` (v0.4.0-rc.11, the scaffold's
+`github.com/railgrid/railgrid` (v0.4.0-rc.12, the scaffold's
 `backend` flavour) and is built on its SDK:
 `github.com/railgrid/railgrid/pkg/addons/sdk/addon` and `.../sdk/database`.
 Your job is usually to turn the example (the kind `Rota`, the shifts its
@@ -44,7 +44,7 @@ included.
    development add-on.
 5. **Every failed edit is redone.** A file edit that was rejected (stale,
    text not found) changed nothing: read the file again and redo it, with
-   `replace_file` when much of the file changes. Before reporting, check
+   `apps__write_file` when much of the file changes. Before reporting, check
    each file you meant to change really changed.
 6. **Sandbox not ready?** If a command cannot run because the development
    sandbox is not ready (no runtime, not synced), say so once, wait, and try
@@ -91,12 +91,12 @@ endpoints and the pages' `ui` resource.
 ## Generate
 
 - **On a workstation or in CI** (the files may be written): `make generate`.
-- **In an App Studio sandbox** (`exec_command`): commands there must never
+- **In a project sandbox** (`apps__exec_development`): commands there must never
   write project files. The sandbox's files are the project's working copy;
   a command that writes or deletes one makes the sandbox refuse every further
   command. So never run `make generate`, `go mod tidy`, `gofmt -w` or any
   other writing command there. Instead:
-  1. `exec_command ["make", "generated"]`. It writes nothing and prints each
+  1. `apps__exec_development` with `argv: ["make", "generated"]`. It writes nothing and prints each
      generated file that must change as `=== FILE <path>` followed by its
      whole content, `=== DELETE <path>` for one that must go, and `=== END`.
   2. Write each `=== FILE` with the file tools, content exactly as printed,
@@ -242,7 +242,7 @@ a header.
 - **Tests:** `shifts/shifts_test.go` opens a fresh schema with
   `databasetest.Open(t, migrations.Files())`; they need
   `RAILGRID_TEST_POSTGRES_URL` (`make postgres` then `make test-database`;
-  CI has a Postgres). An App Studio sandbox's commands do not see the
+  CI has a Postgres). A project sandbox's commands do not see the
   database: there they are skipped.
 
 ## Add an MCP tool
@@ -382,7 +382,7 @@ Rules:
 6. **Dependencies.** Avoid new ones: vue, lucide-vue-next and portalkit
    cover pages. If one is unavoidable, `npm install` writes source, so in
    the sandbox run it in a copy and write the result with the file tools:
-   `exec_command ["sh","-c","rm -rf /tmp/p && cp -r portal /tmp/p && cd /tmp/p && npm install --package-lock-only <pkg> >/dev/null && cat package.json && echo === && cat package-lock.json"]`.
+   `apps__exec_development` with `argv: ["sh","-c","rm -rf /tmp/p && cp -r portal /tmp/p && cd /tmp/p && npm install --package-lock-only <pkg> >/dev/null && cat package.json && echo === && cat package-lock.json"]`.
 
 Add a page: a view in `portal/src/views/`, a case in `routes.ts`
 (`parseRoute`, `routePath`), its branch in `App.vue`, and, for a section of
@@ -437,7 +437,7 @@ never from configuration. Reconcilers run on one replica at a time.
 6. Keep `make verify-generate vet test build` passing; CI runs exactly these,
    with a Postgres.
 
-## Trying it in App Studio
+## Trying it in Railgrid
 
 A project made from the "Add-on with a backend" Template (`addon-backend`)
 has a **development add-on** (`<project>-dev`), served by the sandbox with
@@ -448,23 +448,23 @@ restarts it: it re-installs its API and applies new migrations. Try it
 there: create an object, read its status, call the endpoints
 (`/clusters/<workspace>/apis/<group>/<version>/<endpoint>`) and the MCP
 tools. A change that does not compile, or a migration that fails, stops the
-add-on: `get_runtime_logs` shows why. Commands run through `exec_command`
+add-on: `apps__development_logs` shows why. Commands run through `apps__exec_development`
 do not see the database.
 
 The pages rebuild without a restart (`vite build --watch`, served from
 `portal/dist` by `RAILGRID_ADDON_UI_DIR`): a synced page change is in the
-console within seconds. `exec_command ["make","portal"]` also runs the
+console within seconds. `apps__exec_development` (`["make", "portal"]`) also runs the
 typecheck. The console shows a development add-on's pages to its authors
 only.
 
-## Shipping it from App Studio
+## Shipping it from Railgrid
 
-Shipping is promoting the project in its Publishing tab, like any App Studio
+Shipping is promoting the project in its Publishing tab, like any Railgrid
 project: there is no other way to production. Commit; the workflow builds
 `ghcr.io/<owner>/<repo>/addon:sha-<commit>`, and once that build succeeded a
 workspace admin deploys the commit. The first promotion asks the hub, as
 that admin, for the **production add-on** (`<project>-prod`, under the
-project's name in the catalog), and App Studio runs the image, pinned by its
+project's name in the catalog), and Railgrid runs the image, pinned by its
 digest, as the Instance `<project>-prod` with the add-on server's
 kubeconfig. The server installs its API (and applies its migrations) and
 publishes the add-on to the organization's workspaces when it starts; a
