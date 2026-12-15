@@ -9,8 +9,8 @@ assistant" button, a create form), and whatever else the quickstart add-on
 demonstrates at this release (see `main.go`).
 
 This repository is generated from the quickstart add-on in
-`github.com/railgrid/railgrid` (`pkg/addons/quickstart`, v0.4.2,
-commit `586dd74ffa9f9a1caa04a1de4e5ece7c79be926a`) on every railgrid release. Do not send changes
+`github.com/railgrid/railgrid` (`pkg/addons/quickstart`, v0.4.3,
+commit `0927ed6e4e77ddc3551faa052b70380e6ba836b2`) on every railgrid release. Do not send changes
 here; change the quickstart add-on there. Copy this repository (or seed a
 project from it) to start your own add-on.
 
@@ -54,7 +54,9 @@ reconcilers. `$URL` is where kcp reaches the server; serving verbs also needs
 
 `make image` builds the container locally. CI (`.github/workflows/build.yaml`)
 pushes `ghcr.io/<owner>/<repo>/addon` tagged `sha-<commit>` and `latest` on
-`main`, and `<tag>` on `v*` tags. The image runs `addon run`.
+`main`, and `<tag>` on `v*` tags. The image runs `addon run` by default; its
+entrypoint is the binary alone, so the railgrid operator runs `addon init` and
+`addon serve` from the same image.
 
 ## Dependencies
 
