@@ -6,7 +6,7 @@ railgrid organization bind, served by this one Go binary; a reconciler that
 derives rows of its Postgres from the kinds; and backend endpoints that its
 pages, its MCP tools and anyone kcp lets use them ask questions no single
 object answers. It was generated from the oncall add-on of
-`github.com/railgrid/railgrid` (v0.4.9, the scaffold's
+`github.com/railgrid/railgrid` (v0.4.10, the scaffold's
 `backend` flavour) and is built on its SDK:
 `github.com/railgrid/railgrid/pkg/addons/sdk/addon` and `.../sdk/database`.
 Your job is usually to turn the example (the kind `Rota`, the shifts its
@@ -338,15 +338,18 @@ Rules:
    from `@portal/portalkit/...`: `ResourcePage` (every page's frame),
    `ResourceTable`, `StatusBadge`, `ConditionsPanel`, `ResourceSectionCard`,
    `ResourceBackLink`, `InlineNotification`, `ConfirmDialog` with
-   `confirmDialog` (never `window.confirm`), `toast`, `useWatchedCollection`
-   / `useWatchRefresh` (live data, no timers). Style with the console's
-   `k-*` classes (`k-card`, `k-table`, `k-input`, `k-create-*`, `k-badge`,
-   `k-eyebrow`, `k-kpi`); always pair `.k-btn` with a variant
-   (`.k-btn--primary`, `.k-btn--ghost`, `.k-btn--text`, `.k-btn--danger`)—bare
-   `.k-btn` has a transparent border and background. Keep `style.css`
-   formatted and scoped under `.qs-app` (or your root class), using exact
-   console tokens (light theme is default; never invent `--color-border` or
-   dark `#171827`/`#2c2d43` fallbacks):
+   `confirmDialog` (never `window.confirm`), `<ToastHost owner="fallback" />`
+   with `toast`, `provideAgentThreadReturn` from `@portal/portalkit/agentThreadReturn`
+   (wire `() => props.ctx?.agentThreadReturn` in `App.vue`), `FormSelect`
+   (never native `<select>`), `useWatchedCollection` / `useWatchRefresh`
+   (live data, no timers). Style with the console's `k-*` classes (`k-card`,
+   `k-table`, `k-input`, `k-create-*` with `.k-create-body` wrapping
+   `.k-create-fields`, `k-badge`, `k-eyebrow`, `k-kpi`); always pair `.k-btn`
+   with a variant (`.k-btn--primary`, `.k-btn--ghost`, `.k-btn--text`,
+   `.k-btn--danger`)—bare `.k-btn` has a transparent border and background.
+   Keep `style.css` formatted and scoped under `.qs-app` (or your root class),
+   using exact console tokens (light theme is default; never invent
+   `--color-border` or dark `#171827`/`#2c2d43` fallbacks):
    - Surfaces: `--color-surface` (canvas), `--color-surface-raised` (cards),
      `--color-surface-overlay` (recessed fills), `--color-surface-hover`
    - Borders: `--color-border-subtle` (cards/dividers),
