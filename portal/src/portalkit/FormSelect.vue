@@ -24,8 +24,13 @@ const props = withDefaults(defineProps<{
   errorMessage?: string
   describedby?: string
   labelledby?: string
+  ariaLabel?: string
+  compact?: boolean
   name?: string
   id?: string
+  size?: 'md' | 'sm'
+  /** Force elevated stacking above fullscreen surfaces when teleported to body. */
+  overFullscreen?: boolean
 }>(), {
   placeholder: 'Select an option',
   disabled: false,
@@ -34,8 +39,12 @@ const props = withDefaults(defineProps<{
   errorMessage: '',
   describedby: undefined,
   labelledby: undefined,
+  ariaLabel: undefined,
+  compact: false,
   name: undefined,
   id: undefined,
+  size: 'md',
+  overFullscreen: false,
 })
 
 const emit = defineEmits<{
@@ -48,16 +57,22 @@ const triggerID = computed(() => props.id || `form-select-${instanceID}`)
 const listboxID = computed(() => `${triggerID.value}-listbox`)
 const valueID = computed(() => `${triggerID.value}-value`)
 const errorID = computed(() => `${triggerID.value}-error`)
+const ariaLabelID = computed(() => `${triggerID.value}-aria-label`)
 const accessibleDescribedby = computed(() => [props.describedby, props.invalid && props.errorMessage ? errorID.value : ''].filter(Boolean).join(' '))
-const accessibleLabelledby = computed(() => props.labelledby ? `${props.labelledby} ${valueID.value}` : undefined)
+const accessibleLabelledby = computed(() => {
+  if (props.ariaLabel) return `${ariaLabelID.value} ${valueID.value}`
+  return props.labelledby ? `${props.labelledby} ${valueID.value}` : undefined
+})
 const optionID = (index: number): string => `${listboxID.value}-option-${index}`
 
 const root = ref<HTMLElement | null>(null)
 const trigger = ref<HTMLButtonElement | null>(null)
 const { host: popupHost, modalPopover, reset: resetPopupHost, promote: promotePopup } = usePopupHosting(trigger)
 const nativeLabelID = ref('')
+const OVER_FULLSCREEN_SELECTOR = '.k-fullscreen, :fullscreen, [data-k-portal-layer="fullscreen"]'
 const panel = ref<HTMLElement | null>(null)
 const open = ref(false)
+const isOverFullscreen = ref(false)
 const activeIndex = ref(-1)
 const panelStyle = ref<Record<string, string>>({})
 
@@ -101,7 +116,7 @@ function updatePanelPosition(): void {
   const gap = 6
   const edge = 8
   const width = Math.min(
-    Math.max(rect.width, 200),
+    Math.max(rect.width, props.compact ? 84 : 200),
     Math.max(viewportWidth - edge * 2, 0),
   )
   const left = Math.min(
@@ -142,6 +157,7 @@ async function openSelect(): Promise<void> {
   const label = !props.labelledby ? trigger.value?.labels?.[0] : undefined
   if (label && !label.id) label.id = `${triggerID.value}-native-label`
   nativeLabelID.value = label?.id || ''
+  isOverFullscreen.value = props.overFullscreen || !!trigger.value?.closest(OVER_FULLSCREEN_SELECTOR)
   setInitialActive()
   resetPopupHost()
   open.value = true
@@ -230,10 +246,12 @@ function onKeydown(event: KeyboardEvent): void {
     moveActive(-1)
   } else if (event.key === 'Home') {
     event.preventDefault()
+    event.stopPropagation()
     activeIndex.value = firstSelectableIndex()
     scrollActiveOption()
   } else if (event.key === 'End') {
     event.preventDefault()
+    event.stopPropagation()
     activeIndex.value = lastSelectableIndex()
     scrollActiveOption()
   } else if (event.key === 'Enter' || event.key === ' ') {
@@ -285,7 +303,7 @@ watch(() => props.disabled, disabled => {
 
 onMounted(() => {
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-    document.addEventListener('pointerdown', onDocumentPointerDown)
+    document.addEventListener('pointerdown', onDocumentPointerDown, true)
     document.addEventListener('focusin', onDocumentFocusIn)
   }
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
@@ -298,7 +316,7 @@ onDeactivated(() => closeSelect())
 
 onBeforeUnmount(() => {
   if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
-    document.removeEventListener('pointerdown', onDocumentPointerDown)
+    document.removeEventListener('pointerdown', onDocumentPointerDown, true)
     document.removeEventListener('focusin', onDocumentFocusIn)
   }
   if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
@@ -312,9 +330,14 @@ onBeforeUnmount(() => {
   <div
     ref="root"
     class="k-form-select"
-    :class="{ 'is-open': open, 'is-disabled': disabled, 'is-invalid': invalid }"
+    :class="{ 'is-open': open, 'is-disabled': disabled, 'is-invalid': invalid, 'k-form-select--sm': size === 'sm', 'k-form-select--compact': compact }"
     data-form-select
   >
+    <span
+      v-if="ariaLabel"
+      :id="ariaLabelID"
+      style="position:absolute;block-size:1px;inline-size:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;"
+    >{{ ariaLabel }}</span>
     <button
       :id="triggerID"
       ref="trigger"
@@ -335,7 +358,7 @@ onBeforeUnmount(() => {
       @keydown="onKeydown"
     >
       <span :id="valueID" class="k-form-select__value" :class="{ 'is-placeholder': !modelValue }">{{ selectedLabel }}</span>
-      <ChevronDown class="k-form-select__chevron" :size="15" :stroke-width="1.75" aria-hidden="true" />
+      <ChevronDown class="k-form-select__chevron" :size="size === 'sm' ? 13 : 15" :stroke-width="1.75" aria-hidden="true" />
     </button>
     <p v-if="invalid && errorMessage" :id="errorID" class="k-form-select__error">
       <span>{{ errorMessage }}</span>
@@ -356,11 +379,13 @@ onBeforeUnmount(() => {
       <div
         ref="panel"
         class="k-menu k-form-select__panel k-form-select__portal"
+        :class="{ 'k-portal--over-fullscreen': isOverFullscreen, 'k-form-select__panel--compact': compact }"
         :style="[modalPopover ? { inset: 'auto', margin: '0' } : {}, panelStyle]"
         :popover="modalPopover ? 'manual' : undefined"
         role="listbox"
         :id="listboxID"
-        :aria-labelledby="accessibleLabelledby || nativeLabelID || valueID"
+        :aria-label="ariaLabel || undefined"
+        :aria-labelledby="!ariaLabel ? (accessibleLabelledby || nativeLabelID || valueID) : undefined"
         @keydown="onKeydown"
       >
         <button
