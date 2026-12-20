@@ -4,7 +4,7 @@ This repository is a **railgrid add-on with a database**: an API of its own
 (Kubernetes-style kinds) that workspaces of a railgrid organization bind,
 served by this one Go binary, which keeps what does not fit an object in
 Postgres. It was generated from the guestbook add-on of
-`github.com/railgrid/railgrid` (v0.4.14, the scaffold's
+`github.com/railgrid/railgrid` (v0.4.15, the scaffold's
 `database` flavour) and is built on its SDK:
 `github.com/railgrid/railgrid/pkg/addons/sdk/addon` and `.../sdk/database`.
 Your job is usually to turn the example (the kind `Guestbook`, and its
@@ -385,6 +385,23 @@ the navigation, an entry in `UI.Pages` in `main.go`. Add a kind's pages:
 its resource ref and type in `addon.ts`, its calls in `api.ts`, and a
 `UI.ResourceRoutes` entry whose `PathTemplate` is the path `routes.ts`
 parses (`<plural>/{name}`).
+
+A dock (`UI.Dock: true` in `main.go`): the console also mounts the same
+element once over every page of a workspace that binds the add-on. There
+`ctx.dock` is set (`@portal/addons/dockContext.ts` documents each field):
+`App.vue` renders a launcher and windows instead of a page, `position: fixed`
+with `pointer-events: auto` on what it draws, kept clear of `ctx.dock.insets`.
+Panels it attaches to the left or right edge it reports with
+`ctx.dock.reserve?.({ left, right })`, and the console lays the page out
+beside them. `ctx.subPath` is empty and `ctx.navigate` does nothing there: go
+to a page with `ctx.navigateTo`. `ctx.dock.pageContext()` is the page under
+it, and `ctx.dock.pendingOpen` a request a page made with
+`ctx.openDock('<add-on>', payload)`: act on it once, then call
+`ctx.dock.consumeOpen(id)`. An empty payload asks the dock to open for the
+page the person is on. On every context, `ctx.members?.()` lists the
+workspace's members and `ctx.docks?.()` the docks mounted in it, so a page
+can offer a button for each without naming an add-on. All of these are absent
+on an older console.
 
 The assistant (`context.ts`): `canAskAssistant(ctx)` says the console's
 assistant is there; `ctx.askAssistant?.(message)` opens it with `message`
