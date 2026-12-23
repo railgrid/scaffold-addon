@@ -7,7 +7,7 @@
  */
 :root {
   --railgrid-agent-ui-canonical: 1;
-  --railgrid-agent-ui-version: 93;
+  --railgrid-agent-ui-version: 94;
   --k-ai-composer-action-reserve: 60px; /* 44px touch action + 8px inset + 8px gap. */
   --k-ai-conversation-content-width: 720px;
   --k-ai-pane-enter-duration: 280ms;
@@ -312,10 +312,14 @@ button.k-workbench-tab {
   border: 0;
   border-radius: 3px;
   background: color-mix(in srgb, var(--color-text-primary, #e9e9f2) 6%, transparent);
+  color: var(--color-text-primary, #e9e9f2);
   padding: 1px 4px;
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
   font-size: 0.89em;
   font-variant-ligatures: none;
+}
+.k-ai-prose a code {
+  color: inherit;
 }
 .k-ai-prose h1 {
   margin: 26px 0 10px;
@@ -386,6 +390,7 @@ button.k-workbench-tab {
 .k-ai-prose pre code {
   border: 0;
   background: transparent;
+  color: inherit;
   padding: 0;
   font-size: inherit;
 }
@@ -429,6 +434,15 @@ button.k-workbench-tab {
   margin: 8px 0;
   padding-left: 20px;
   list-style: disc;
+}
+.k-ai-prose ul > li:has(ul, ol, p) {
+  margin: 14px 0;
+}
+.k-ai-prose :is(ul, ol) ul > li:has(ul, ol, p) {
+  margin: 8px 0;
+}
+.k-ai-prose ul > li:has(ul, ol, p):first-child {
+  margin-top: 6px;
 }
 .k-ai-prose ul ul {
   margin: 5px 0 4px;
@@ -1365,6 +1379,21 @@ html.light .k-ai-conversation-layout {
   background: var(--color-surface-raised, #111320);
 }
 .k-ai-attachment-receipt__image { display: block; width: 100%; height: 100%; object-fit: cover; }
+.k-ai-attachment-receipts--inline { justify-content: flex-start; gap: 10px; }
+.k-ai-attachment-receipt--inline {
+  width: auto;
+  max-width: min(560px, 100%);
+  height: auto;
+  min-width: 160px;
+  min-height: 96px;
+}
+.k-ai-attachment-receipt--inline .k-ai-attachment-receipt__image {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 420px;
+  object-fit: contain;
+}
 .k-ai-attachment-receipt--interactive {
   cursor: zoom-in;
   transition: border-color 120ms ease, box-shadow 120ms ease;
@@ -5582,4 +5611,60 @@ html.light .k-ai-conversation-layout {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ── Mobile shell & composer ergonomics (< 768px) ─────────────────────────── */
+@media (max-width: 767px) {
+  .k-ai-composer-dock {
+    padding: 10px 16px max(16px, env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Prevent iOS Safari auto-zoom when focusing composer inputs. */
+  .k-ai-composer .k-ai-composer__editor > textarea,
+  .k-ai-composer .assistant-rich-composer {
+    font-size: 16px;
+    line-height: 1.4;
+  }
+
+  /* Expand invisible tap hit-areas on compact composer triggers without
+   * altering Railgrid's sharp visual chrome. */
+  .k-ai-composer__add-trigger,
+  .k-ai-model-menu__trigger {
+    position: relative;
+  }
+  .k-ai-composer__add-trigger::after,
+  .k-ai-model-menu__trigger::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+  }
+
+  /* Composer-width floating '+' menu with 44px touch rows. */
+  .k-ai-composer__add-menu {
+    left: 16px !important;
+    right: 16px;
+    width: auto !important;
+    max-width: calc(100vw - 32px) !important;
+    max-height: min(60dvh, calc(100dvh - 140px)) !important;
+    padding: 6px;
+    border-radius: 6px;
+    overscroll-behavior: contain;
+  }
+  .k-ai-composer__add-item {
+    min-height: 44px;
+    padding: 8px 10px;
+    border-radius: 4px;
+    font-size: 14px;
+  }
+
+  /* Keep the model/agent menu comfortably clamped and scrollable on phones. */
+  .k-ai-model-menu__panel {
+    max-width: calc(100vw - 32px) !important;
+    max-height: min(65dvh, calc(100dvh - 100px)) !important;
+    overscroll-behavior: contain;
+  }
+  .k-ai-model-menu__row,
+  .k-ai-model-menu__footer {
+    min-height: 44px;
+  }
 }
