@@ -11,7 +11,23 @@ import {
   type RenderedResourceCitations,
   type RenderResourceCitationsOptions,
 } from './resourceCitations'
+import {
+  FILE_LINK_HASH_PREFIX,
+  FILE_LINK_UNRESOLVED_SENTINEL,
+  buildDisambiguatedDisplayNames,
+  createFileLinkElement,
+  isPlausibleCodespanFileRef,
+  parseFileReference,
+  resolvedFileIdentity,
+  stripFileLinks,
+  stripForgedFileLinkAttributes,
+  type FileLinkIndex,
+  type FileLinkTarget,
+  type ResolvedWorkspaceFile,
+} from './fileLinks'
 import { sanitizeGalleryImageURL, stableMarkdownImageID } from '../portalkit/imageGallery'
+
+export { stripFileLinks, type FileLinkIndex, type FileLinkTarget, type ResolvedWorkspaceFile }
 
 const markdown = new Marked({ gfm: true, breaks: true })
 const registeredPurifiers = new WeakSet<object>()
@@ -34,10 +50,14 @@ function ensureSanitizerHook(): void {
   if (registeredPurifiers.has(DOMPurify as object)) return
   registeredPurifiers.add(DOMPurify as object)
   DOMPurify.addHook('afterSanitizeAttributes', node => {
-    // Only rendering may mark a link as a resolved citation, subagent link, or inline entity, never the model.
+    // Only rendering may mark a link as a resolved citation, subagent link, file link, inline entity, or attachment image, never the model.
     if (node instanceof Element) {
       stripForgedResourceCitationAttributes(node)
+      stripForgedFileLinkAttributes(node)
       node.removeAttribute('data-railgrid-subagent')
+      node.removeAttribute('data-railgrid-attachment')
+      node.removeAttribute('data-railgrid-attachment-state')
+      node.removeAttribute('data-railgrid-local-image')
       node.removeAttribute('data-file-kind')
       node.classList.remove('k-ai-subagent-link')
       node.classList.remove(...FORGED_ENTITY_CLASSES)
@@ -158,12 +178,16 @@ export function attachMarkdownImages(
   imgs.forEach((img) => {
     if (img.closest('.agents-trace-commentary, .agents-trace-reasoning')) return
     if (img.closest('a[href]')) return
+    if (img.dataset.railgridAttachment && img.dataset.railgridAttachmentState !== 'ready') return
     const rawSrc = img.getAttribute('src') || ''
     const sanitizedSrc = sanitizeGalleryImageURL(rawSrc)
     if (!sanitizedSrc) return
 
+    const idSource = img.dataset.railgridAttachment
+      ? `${ATTACHMENT_IMAGE_PREFIX}${img.dataset.railgridAttachment}`
+      : sanitizedSrc
     const scopeKey = markdownImageScopeKey(img)
-    const occKey = `${scopeKey}\0${sanitizedSrc}`
+    const occKey = `${scopeKey}\0${idSource}`
     const occurrence = occurrences.get(occKey) ?? 0
     occurrences.set(occKey, occurrence + 1)
 
@@ -173,7 +197,7 @@ export function attachMarkdownImages(
     img.dataset.galleryWired = '1'
     img.dataset.kGalleryImage = 'assistant'
     if (!img.dataset.kGalleryId) {
-      img.dataset.kGalleryId = stableMarkdownImageID(scopeKey, sanitizedSrc, occurrence)
+      img.dataset.kGalleryId = stableMarkdownImageID(scopeKey, idSource, occurrence)
     }
 
     const frame = document.createElement('span')
@@ -190,10 +214,12 @@ export function attachMarkdownImages(
 
     const markError = () => {
       frame.dataset.galleryState = 'error'
+      frame.title = `${label} (image unavailable)`
       expand.disabled = true
     }
     const markLoaded = () => {
       if (frame.dataset.galleryState === 'error') delete frame.dataset.galleryState
+      frame.title = `${label} · Double-click to view`
       expand.disabled = false
     }
     img.addEventListener('error', markError)
@@ -210,26 +236,102 @@ export function attachMarkdownImages(
 
 const SUBAGENT_LINK_PREFIX = '#subagent='
 const CONVERSATION_LINK_PREFIX = 'conversation://'
+export const ATTACHMENT_IMAGE_PREFIX = 'railgrid-attachment://'
+const ATTACHMENT_IMAGE_HASH_PREFIX = '#railgrid-attachment='
+const LOCAL_IMAGE_HASH_SENTINEL = '#railgrid-local-image'
+const ASSISTANT_ATTACHMENT_ID_RE = /^out-[A-Za-z0-9][A-Za-z0-9._-]{0,123}$/
+const HOST_LOCAL_PATH_RE = /^(?:file:\/\/|[A-Za-z]:[\\/]|\/(?:home|Users|tmp|var\/folders|private\/var|root|mnt|Volumes)\/)/i
 
-function rewriteConversationLinks(source: string, subagentTargets?: ReadonlyMap<string, string>): string {
-  if (!source) return ''
+export function isValidAssistantAttachmentID(id: string): boolean {
+  return ASSISTANT_ATTACHMENT_ID_RE.test(id)
+}
+
+export function isHostLocalImagePath(href: string): boolean {
+  return HOST_LOCAL_PATH_RE.test(href.trim())
+}
+
+interface ResolvedFileTokenEntry {
+  resolved: ResolvedWorkspaceFile
+  startLine?: number
+  endLine?: number
+}
+
+function rewriteConversationLinks(
+  source: string,
+  subagentTargets?: ReadonlyMap<string, string>,
+  fileLinks?: FileLinkIndex,
+): { html: string; fileEntries: Map<string, ResolvedFileTokenEntry> } {
+  const fileEntries = new Map<string, ResolvedFileTokenEntry>()
+  if (!source) return { html: '', fileEntries }
   const tokens = markdown.lexer(source)
-  if (source.includes(CONVERSATION_LINK_PREFIX)) {
+  const mayHaveSubagents = source.includes(CONVERSATION_LINK_PREFIX)
+  const mayHaveFileLinks = Boolean(fileLinks) || source.includes('file://') || source.includes(FILE_LINK_HASH_PREFIX)
+  const mayHaveImages = source.includes('![') || source.includes(ATTACHMENT_IMAGE_PREFIX)
+  if (mayHaveSubagents || mayHaveFileLinks || mayHaveImages) {
+    const renderNonce = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
+    let nextFileKey = 0
     markdown.walkTokens(tokens, token => {
-      if (token.type !== 'link' || typeof token.href !== 'string' || !token.href.startsWith(CONVERSATION_LINK_PREFIX)) return
-      const rawRef = token.href.slice(CONVERSATION_LINK_PREFIX.length)
-      let target = subagentTargets?.get(rawRef)
-      if (!target && rawRef) {
-        try {
-          target = subagentTargets?.get(decodeURIComponent(rawRef))
-        } catch {
-          target = undefined
+      if (token.type === 'image' && typeof token.href === 'string') {
+        const href = token.href.trim()
+        if (href.startsWith(ATTACHMENT_IMAGE_PREFIX)) {
+          const rawID = href.slice(ATTACHMENT_IMAGE_PREFIX.length)
+          let id = rawID
+          try {
+            id = decodeURIComponent(rawID)
+          } catch {
+            id = ''
+          }
+          token.href = isValidAssistantAttachmentID(id)
+            ? `${ATTACHMENT_IMAGE_HASH_PREFIX}${encodeURIComponent(id)}`
+            : ''
+          return
+        }
+        if (isHostLocalImagePath(href)) {
+          token.href = LOCAL_IMAGE_HASH_SENTINEL
+        }
+        return
+      }
+      if (token.type !== 'link' || typeof token.href !== 'string') return
+      if (token.href.startsWith(FILE_LINK_HASH_PREFIX)) {
+        token.href = FILE_LINK_UNRESOLVED_SENTINEL
+        return
+      }
+      if (mayHaveSubagents && token.href.startsWith(CONVERSATION_LINK_PREFIX)) {
+        const rawRef = token.href.slice(CONVERSATION_LINK_PREFIX.length)
+        let target = subagentTargets?.get(rawRef)
+        if (!target && rawRef) {
+          try {
+            target = subagentTargets?.get(decodeURIComponent(rawRef))
+          } catch {
+            target = undefined
+          }
+        }
+        token.href = target ? `${SUBAGENT_LINK_PREFIX}${encodeURIComponent(target)}` : SUBAGENT_LINK_PREFIX
+        return
+      }
+      if (mayHaveFileLinks) {
+        const parsed = parseFileReference(token.href, { decodePercent: true })
+        if (parsed) {
+          const resolved = fileLinks?.resolve(parsed.rawPath) ?? null
+          if (resolved) {
+            const key = `${renderNonce}-${nextFileKey++}`
+            fileEntries.set(key, {
+              resolved,
+              ...(parsed.startLine !== undefined ? { startLine: parsed.startLine } : {}),
+              ...(parsed.endLine !== undefined ? { endLine: parsed.endLine } : {}),
+            })
+            token.href = `${FILE_LINK_HASH_PREFIX}${key}`
+            return
+          }
+          if (parsed.isFileURL) {
+            token.href = FILE_LINK_UNRESOLVED_SENTINEL
+            return
+          }
         }
       }
-      token.href = target ? `${SUBAGENT_LINK_PREFIX}${encodeURIComponent(target)}` : SUBAGENT_LINK_PREFIX
     })
   }
-  return markdown.parser(tokens)
+  return { html: markdown.parser(tokens), fileEntries }
 }
 
 export type InlineFileKind = 'vue' | 'ts' | 'js' | 'css' | 'go' | 'py' | 'data' | 'doc' | 'code'
@@ -564,6 +666,87 @@ function decorateSubagentLinksInDoc(doc: Document, subagentTargets?: ReadonlyMap
   return changed
 }
 
+function decorateFileLinksInDoc(
+  doc: Document,
+  fileEntries: ReadonlyMap<string, ResolvedFileTokenEntry>,
+  fileLinks?: FileLinkIndex,
+): boolean {
+  const hasFileAnchors = doc.body.innerHTML.includes(FILE_LINK_HASH_PREFIX)
+  const hasCodespans = Boolean(fileLinks)
+  if (!hasFileAnchors && !hasCodespans) return false
+
+  type PendingReplacement = {
+    node: Element
+    resolved: ResolvedWorkspaceFile
+    labelText: string
+    startLine?: number
+    endLine?: number
+  }
+  const unresolvedAnchors: HTMLAnchorElement[] = []
+  const replacements: PendingReplacement[] = []
+
+  if (hasFileAnchors) {
+    for (const anchor of Array.from(doc.body.querySelectorAll<HTMLAnchorElement>('a[href]'))) {
+      const href = anchor.getAttribute('href') || ''
+      if (!href.startsWith(FILE_LINK_HASH_PREFIX)) continue
+      if (href === FILE_LINK_UNRESOLVED_SENTINEL) {
+        unresolvedAnchors.push(anchor)
+        continue
+      }
+      const key = href.slice(FILE_LINK_HASH_PREFIX.length)
+      const entry = fileEntries.get(key)
+      if (!entry) {
+        unresolvedAnchors.push(anchor)
+        continue
+      }
+      replacements.push({
+        node: anchor,
+        resolved: entry.resolved,
+        labelText: anchor.textContent ?? '',
+        startLine: entry.startLine,
+        endLine: entry.endLine,
+      })
+    }
+  }
+
+  if (hasCodespans && fileLinks) {
+    for (const code of Array.from(doc.body.querySelectorAll('code'))) {
+      if (code.closest('pre, a')) continue
+      if (code.children.length > 0) continue
+      const text = code.textContent ?? ''
+      if (!isPlausibleCodespanFileRef(text)) continue
+      const parsed = parseFileReference(text)
+      if (!parsed) continue
+      const resolved = fileLinks.resolve(parsed.rawPath)
+      if (!resolved) continue
+      replacements.push({
+        node: code,
+        resolved,
+        labelText: text,
+        startLine: parsed.startLine,
+        endLine: parsed.endLine,
+      })
+    }
+  }
+
+  if (!unresolvedAnchors.length && !replacements.length) return false
+
+  const displayNames = buildDisambiguatedDisplayNames(replacements.map(r => r.resolved))
+  for (const anchor of unresolvedAnchors) {
+    anchor.replaceWith(...Array.from(anchor.childNodes))
+  }
+  for (const item of replacements) {
+    const displayName = displayNames.get(resolvedFileIdentity(item.resolved)) ?? item.resolved.path
+    item.node.replaceWith(createFileLinkElement(doc, item.resolved, {
+      labelText: item.labelText,
+      displayName,
+      startLine: item.startLine,
+      endLine: item.endLine,
+    }))
+  }
+  return true
+}
+
 function decorateInlineEntitiesInDoc(doc: Document): boolean {
   let changed = false
 
@@ -582,7 +765,7 @@ function decorateInlineEntitiesInDoc(doc: Document): boolean {
   for (const anchor of Array.from(doc.body.querySelectorAll<HTMLAnchorElement>('a[href]'))) {
     const href = anchor.getAttribute('href') || ''
     if (href.startsWith('#')) continue
-    if (anchor.hasAttribute('data-railgrid-subagent') || anchor.hasAttribute('data-railgrid-citation')) continue
+    if (anchor.hasAttribute('data-railgrid-subagent') || anchor.hasAttribute('data-railgrid-citation') || anchor.hasAttribute('data-railgrid-file')) continue
     if (anchor.querySelector('img, svg')) continue
 
     const ghKind = classifyGitHubEntityURL(href)
@@ -636,19 +819,70 @@ function wrapScrollableTablesInDoc(doc: Document): boolean {
   return changed
 }
 
-function renderSanitizedHTML(source: string, subagentTargets?: ReadonlyMap<string, string>): string {
+function decorateAttachmentImagesInDoc(doc: Document): boolean {
+  let changed = false
+  for (const img of Array.from(doc.body.querySelectorAll<HTMLImageElement>('img[src]'))) {
+    const src = img.getAttribute('src') || ''
+    if (src.startsWith(ATTACHMENT_IMAGE_HASH_PREFIX)) {
+      img.removeAttribute('src')
+      let id = ''
+      try {
+        id = decodeURIComponent(src.slice(ATTACHMENT_IMAGE_HASH_PREFIX.length))
+      } catch {
+        id = ''
+      }
+      if (!isValidAssistantAttachmentID(id)) {
+        img.replaceWith(doc.createTextNode(img.getAttribute('alt') || ''))
+      } else {
+        img.setAttribute('data-railgrid-attachment', id)
+        img.setAttribute('data-railgrid-attachment-state', 'pending')
+      }
+      changed = true
+      continue
+    }
+    if (src === LOCAL_IMAGE_HASH_SENTINEL || isHostLocalImagePath(src)) {
+      const placeholder = doc.createElement('span')
+      placeholder.className = 'k-ai-markdown-image-placeholder is-local'
+      placeholder.setAttribute('data-railgrid-local-image', 'true')
+      const label = (img.getAttribute('alt') || 'Image').trim()
+      const labelEl = doc.createElement('span')
+      labelEl.className = 'k-ai-markdown-image-placeholder__label'
+      labelEl.textContent = label
+      const noteEl = doc.createElement('span')
+      noteEl.className = 'k-ai-markdown-image-placeholder__note'
+      noteEl.textContent = 'Saved locally on edge'
+      placeholder.appendChild(labelEl)
+      placeholder.appendChild(noteEl)
+      img.replaceWith(placeholder)
+      changed = true
+    }
+  }
+  return changed
+}
+
+function renderSanitizedHTML(
+  source: string,
+  subagentTargets?: ReadonlyMap<string, string>,
+  fileLinks?: FileLinkIndex,
+): string {
   ensureSanitizerHook()
-  const rawHTML = rewriteConversationLinks(source || '', subagentTargets)
+  const { html: rawHTML, fileEntries } = rewriteConversationLinks(source || '', subagentTargets, fileLinks)
   const sanitized = DOMPurify.sanitize(rawHTML, { USE_PROFILES: { html: true } })
+  const hasAttachmentImages = sanitized.includes(ATTACHMENT_IMAGE_HASH_PREFIX)
+    || sanitized.includes(LOCAL_IMAGE_HASH_SENTINEL)
+    || sanitized.includes('<img')
   const hasSubagents = sanitized.includes(SUBAGENT_LINK_PREFIX)
+  const hasFileLinks = sanitized.includes(FILE_LINK_HASH_PREFIX) || (Boolean(fileLinks) && sanitized.includes('<code'))
   const hasEntities = sanitized.includes('<code') || sanitized.includes('<a ')
   const hasTables = sanitized.includes('<table')
-  if ((!hasSubagents && !hasEntities && !hasTables) || typeof DOMParser !== 'function') {
+  if ((!hasAttachmentImages && !hasSubagents && !hasFileLinks && !hasEntities && !hasTables) || typeof DOMParser !== 'function') {
     return sanitized
   }
   const doc = new DOMParser().parseFromString(`<body>${sanitized}</body>`, 'text/html')
   let changed = false
+  if (hasAttachmentImages) changed = decorateAttachmentImagesInDoc(doc) || changed
   if (hasSubagents) changed = decorateSubagentLinksInDoc(doc, subagentTargets) || changed
+  if (hasFileLinks) changed = decorateFileLinksInDoc(doc, fileEntries, fileLinks) || changed
   if (hasEntities) changed = decorateInlineEntitiesInDoc(doc) || changed
   if (hasTables) changed = wrapScrollableTablesInDoc(doc) || changed
   return changed ? doc.body.innerHTML : sanitized
@@ -661,7 +895,8 @@ export function renderAssistantReply(
   source: string,
   resources?: RenderResourceCitationsOptions,
   subagentTargets?: ReadonlyMap<string, string>,
+  fileLinks?: FileLinkIndex,
 ): RenderedResourceCitations {
-  const html = renderSanitizedHTML(source, subagentTargets)
+  const html = renderSanitizedHTML(source, subagentTargets, fileLinks)
   return resources ? renderResourceCitations(html, resources) : { html, references: [] }
 }
