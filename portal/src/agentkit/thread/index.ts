@@ -38,6 +38,23 @@ export {
 } from './useWorkspaceAgents'
 
 export {
+  canonicalPullRequestKey,
+  extractPullRequestsFromItems,
+  formatPullRequestNumber,
+  MAX_TRACKED_PULL_REQUESTS,
+  openPullRequestExternal,
+  parsePullRequestURL,
+  pullRequestsFromSession,
+  pullRequestsOf,
+  pullRequestStateLabel,
+  type PullRequestProvider,
+  type PullRequestState,
+  type TrackedPullRequest,
+} from './pullRequests'
+
+export {
+  activeRequestKindForTurn,
+  isWaitingOnQuestion,
   pendingIsQuestion,
   type AgentQuestion,
   type ChatMessage,
@@ -46,6 +63,7 @@ export {
   type QuestionAnswers,
   type QuestionReply,
   type Request,
+  type RequestKind,
   type Session,
   type SessionEvent,
   type SessionSnapshot,
