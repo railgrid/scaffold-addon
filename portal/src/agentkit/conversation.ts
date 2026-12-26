@@ -42,7 +42,16 @@ export interface AIPlanStepView {
 
 /** A validated plan snapshot. Admission and validation remain provider-owned. */
 export interface AIPlanView {
+  readonly id?: string
   readonly steps: readonly AIPlanStepView[]
+}
+
+/** A passive markdown plan emitted via ACP Plan Operations (`plan_update`). */
+export interface AIMarkdownPlanView {
+  readonly id: string
+  readonly title?: string
+  readonly content: string
+  readonly path?: string
 }
 
 /** Minimum identity needed by the composed turn frame. */
@@ -73,6 +82,14 @@ export function safeConversationID(prefix: string, value?: string): string {
   return `${safePrefix}-${generatedConversationID}`
 }
 
+export type AITurnWaitingOn = 'approval' | 'question'
+
+export interface AITurnProgressLifecycleOverride {
+  readonly label?: string
+  readonly focus?: string
+  readonly announcement: string
+}
+
 export function isAITurnProgressActive(status: AITurnProgressStatus | undefined): boolean {
   return status === 'pending'
     || status === 'running'
@@ -80,8 +97,34 @@ export function isAITurnProgressActive(status: AITurnProgressStatus | undefined)
     || status === 'stopping'
 }
 
+export function isAITurnProgressFocusActive(status: AITurnProgressStatus | undefined): boolean {
+  return isAITurnProgressActive(status) && status !== 'waiting'
+}
+
 export function isAITurnProgressRunning(status: AITurnProgressStatus | undefined): boolean {
   return status === 'running'
+}
+
+export function aiTurnWaitingLabel(waitingOn?: AITurnWaitingOn): string {
+  return waitingOn === 'question' ? 'Waiting for your answer' : 'Waiting for approval'
+}
+
+/**
+ * Resolves shared header, focus-line, and discrete screen-reader overrides for
+ * active turn lifecycle states (stopping, waiting, reconnecting).
+ */
+export function aiTurnProgressLifecycleOverride(
+  status: AITurnProgressStatus,
+  opts: { reconnecting?: boolean; waitingOn?: AITurnWaitingOn } = {},
+): AITurnProgressLifecycleOverride {
+  if (!isAITurnProgressActive(status)) return { announcement: '' }
+  if (status === 'stopping') return { focus: 'Stopping…', announcement: 'Stopping…' }
+  if (status === 'waiting') {
+    const label = aiTurnWaitingLabel(opts.waitingOn)
+    return { label, focus: '', announcement: label }
+  }
+  if (opts.reconnecting) return { focus: 'Reconnecting…', announcement: 'Reconnecting…' }
+  return { announcement: '' }
 }
 
 export function isAITurnProgressTerminal(status: AITurnProgressStatus | undefined): boolean {
