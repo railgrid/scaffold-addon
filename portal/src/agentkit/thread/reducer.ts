@@ -24,6 +24,7 @@ import type {
 } from './types'
 import { MAX_AGENTKIT_QUOTE_CHARS, MAX_AGENTKIT_QUOTE_CHIPS, type AgentKitComposerPart } from '../composer'
 import { isAITurnProgressActive, type AIPlanStepStatus, type AIPlanStepView, type AIPlanView, type AITurnProgressStatus } from '../conversation'
+import { compareTimestamps, isTimestampNewer } from './sessionFreshness'
 
 export interface ChatState {
   sessionID: string
@@ -31,6 +32,10 @@ export interface ChatState {
   // resumes (afterSequence).
   lastSeq: number
   session?: Session
+  // sessionMetadataVersion increments only on session.created / session.updated
+  // events so consumers can distinguish server session replacements from
+  // monotonic updatedAt/eventSeq advancement on non-session events.
+  sessionMetadataVersion?: number
   items: Map<string, Item>
   turns: Map<string, Turn>
   requests: Map<string, Request>
@@ -389,11 +394,15 @@ export function applySnapshot(state: ChatState, snapshot: SessionSnapshot): Chat
 export function applyEvent(state: ChatState, event: SessionEvent): ChatState {
   if (event.seq && event.seq <= state.lastSeq) return state
   if (event.sessionID && event.sessionID !== state.sessionID) return state
+  const isNewSeq = Boolean(event.seq && event.seq > state.lastSeq)
   const data = record(event.data)
   switch (event.type) {
     case 'session.created':
     case 'session.updated':
-      if (data.session) state.session = data.session as Session
+      if (data.session) {
+        state.session = data.session as Session
+        state.sessionMetadataVersion = (state.sessionMetadataVersion ?? 0) + 1
+      }
       break
     case 'turn.started':
     case 'turn.running':
@@ -498,6 +507,19 @@ export function applyEvent(state: ChatState, event: SessionEvent): ChatState {
     default:
       break
   }
+  if (isNewSeq && state.session) {
+    const nextUpdatedAt = isTimestampNewer(event.createdAt, state.session.updatedAt)
+      ? event.createdAt
+      : state.session.updatedAt
+    const nextEventSeq = Math.max(state.session.eventSeq ?? 0, event.seq)
+    if (nextUpdatedAt !== state.session.updatedAt || nextEventSeq !== state.session.eventSeq) {
+      state.session = {
+        ...state.session,
+        updatedAt: nextUpdatedAt,
+        eventSeq: nextEventSeq,
+      }
+    }
+  }
   if (event.seq) state.lastSeq = Math.max(state.lastSeq, event.seq)
   state.version++
   return state
@@ -511,7 +533,7 @@ export function isTurnActive(turn: Turn | undefined): boolean {
 export function activeTurn(state: ChatState): Turn | undefined {
   let found: Turn | undefined
   for (const turn of state.turns.values()) {
-    if (isTurnActive(turn) && (!found || turn.createdAt > found.createdAt)) found = turn
+    if (isTurnActive(turn) && (!found || compareTimestamps(turn.createdAt, found.createdAt) > 0)) found = turn
   }
   return found
 }
@@ -519,7 +541,7 @@ export function activeTurn(state: ChatState): Turn | undefined {
 // latestTurn is the most recent turn in the session.
 export function latestTurn(state: ChatState): Turn | undefined {
   let found: Turn | undefined
-  for (const turn of state.turns.values()) if (!found || turn.createdAt > found.createdAt) found = turn
+  for (const turn of state.turns.values()) if (!found || compareTimestamps(turn.createdAt, found.createdAt) > 0) found = turn
   return found
 }
 
@@ -527,7 +549,7 @@ export function latestTurn(state: ChatState): Turn | undefined {
 export function pendingRequests(state: ChatState): Request[] {
   return [...state.requests.values()]
     .filter(request => request.state === 'pending' && !turnEnded(state, request.turnID))
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .sort((a, b) => compareTimestamps(a.createdAt, b.createdAt))
 }
 
 function turnEnded(state: ChatState, turnID: string): boolean {
@@ -1137,6 +1159,11 @@ function userMessage(item: Item, fields: Omit<ChatMessage, 'id' | 'role' | 'cont
   return message
 }
 
+interface PreparedSegment {
+  fallbackFocus?: string
+  planReview?: PlanReviewCard
+}
+
 interface Segment {
   id: string
   trace: ChatTraceBlock[]
@@ -1145,6 +1172,7 @@ interface Segment {
   cancelledTools: Set<ToolCall>
   approval?: PendingApproval
   createdAt?: string
+  prepared?: PreparedSegment
 }
 
 function newSegment(id: string): Segment {
@@ -1271,8 +1299,10 @@ function projectTurn(
         break
       case 'tool_call': {
         segment.createdAt ??= item.createdAt
-        settleMessages(segment)
         const tool = toolOf(item)
+        if (!isMetaFocusTool(tool.name) && !isMetaStepsTool(tool.name)) {
+          settleMessages(segment)
+        }
         if (item.status === 'cancelled') {
           segment.cancelledTools.add(tool)
         }
@@ -1392,11 +1422,29 @@ function projectTurn(
     }
   }
   const priorAssistant = findLastAssistant(out)
+  const trailingPrepared = prepareSegment(segment)
   const trailingEmpty = !segmentHasVisibleContent(segment)
   const priorRunning = priorAssistant !== undefined && isAITurnProgressActive(priorAssistant.progress?.status)
   const completedTurn = turn ? turn.status === 'completed' : !effectiveActive
-  if (trailingEmpty && priorAssistant && ((effectiveActive && priorRunning) || (completedTurn && !effectiveActive))) {
-    if (effectiveActive && isTurnActive(turn)) priorAssistant.streaming = true
+  if (trailingEmpty && priorAssistant && effectiveActive && priorRunning) {
+    if (isTurnActive(turn)) priorAssistant.streaming = true
+    const plan = state.plans?.get(turnID)
+    const mode = state.modes?.get(turnID)
+    const focus = state.focuses?.get(turnID) || trailingPrepared.fallbackFocus || priorAssistant.progress?.focus
+    const startedAt = turn?.startedAt || turn?.createdAt || priorAssistant.progress!.startedAt
+    priorAssistant.progress = {
+      ...priorAssistant.progress!,
+      ...(startedAt ? { startedAt } : {}),
+      ...(turn?.runningSince ? { runningSince: turn.runningSince } : {}),
+      ...(turn?.workedMS !== undefined ? { durationMS: turn.workedMS } : {}),
+      ...(focus ? { focus } : {}),
+      ...(plan ? { plan } : {}),
+      ...(mode ? { mode } : {}),
+    }
+    settleEarlierActiveAssistants(out, priorAssistant, true)
+    return out
+  }
+  if (trailingEmpty && priorAssistant && completedTurn && !effectiveActive) {
     const plan = state.plans?.get(turnID)
     const mode = state.modes?.get(turnID)
     if (priorAssistant.progress && (plan || mode || (turn?.status === 'completed' && turn.workedMS !== undefined))) {
@@ -1412,7 +1460,9 @@ function projectTurn(
     }
     return out
   }
-  out.push(...flush(state, [segment], turn, turnID, runID, true))
+  const trailing = flush(state, [segment], turn, turnID, runID, true)
+  settleEarlierActiveAssistants(out, undefined, effectiveActive)
+  out.push(...trailing)
   return out
 }
 
@@ -1423,8 +1473,10 @@ function isVisibleAssistantTurnItem(
   knownSubagentIDs: ReadonlySet<string>,
 ): boolean {
   switch (item.type) {
-    case 'tool_call':
-      return true
+    case 'tool_call': {
+      const name = typeof record(item.data).name === 'string' ? (record(item.data).name as string) : ''
+      return !isMetaFocusTool(name) && !isMetaStepsTool(name)
+    }
     case 'agent_message':
       return Boolean(item.content || item.status === 'in_progress')
     case 'notice':
@@ -1467,12 +1519,42 @@ function segmentHasInFlightWork(segment: Segment): boolean {
     )
 }
 
+function prepareSegment(segment: Segment): PreparedSegment {
+  if (segment.prepared) return segment.prepared
+  dedupeRenderUI(segment)
+  const fallbackFocus = extractMetaTools(segment)
+  const planReview = extractPresentPlan(segment)
+  segment.prepared = { fallbackFocus, planReview }
+  return segment.prepared
+}
+
 function segmentHasVisibleContent(segment: Segment): boolean {
+  const { planReview } = prepareSegment(segment)
   return Boolean(
     segment.approval
+    || planReview
     || segment.trace.length > 0
     || segment.messages.some(message => Boolean(message.content)),
   )
+}
+
+function settleEarlierActiveAssistants(messages: ChatMessage[], keepActive?: ChatMessage, turnActive = false): void {
+  for (const msg of messages) {
+    if (msg.role !== 'assistant' || msg === keepActive || !msg.progress) continue
+    if (isAITurnProgressActive(msg.progress.status)) {
+      msg.streaming = false
+      msg.progress = {
+        ...(msg.progress.stoppedByViewer !== undefined ? { stoppedByViewer: msg.progress.stoppedByViewer } : {}),
+        status: 'completed',
+        ...(msg.progress.plan ? { plan: msg.progress.plan } : {}),
+        ...(msg.progress.mode ? { mode: msg.progress.mode } : {}),
+        ...(turnActive ? { turnActive: true } : {}),
+        trace: msg.progress.trace,
+      }
+    } else if (turnActive && !msg.progress.turnActive && msg.tools.some(tool => tool.pending)) {
+      msg.progress = { ...msg.progress, turnActive: true }
+    }
+  }
 }
 
 function findLastAssistant(messages: readonly ChatMessage[]): ChatMessage | undefined {
@@ -1494,13 +1576,20 @@ function inferredTurn(turnID: string, items: Item[]): Turn {
   return { id: turnID, sessionID: '', actor: '', status: active ? 'running' : 'completed', createdAt: items[0]?.createdAt ?? '' }
 }
 
-// settleMessages moves every message of the segment so far into the trace:
-// the model kept working after it, so it was commentary, not the answer.
+// settleMessages moves every non-final message of the segment so far into the
+// trace: the model kept working after it, so it was commentary, not the answer.
+// Explicitly finalized messages stay retained so a trailing tool call with a
+// higher seq cannot hide a completed answer.
 function settleMessages(segment: Segment): void {
+  const retained: Item[] = []
   for (const item of segment.messages) {
+    if (item.phase === 'final') {
+      retained.push(item)
+      continue
+    }
     if (item.content) segment.trace.push({ id: item.id, kind: 'commentary', content: item.content, createdAt: item.createdAt })
   }
-  segment.messages = []
+  segment.messages = retained
 }
 
 function isPlatformRenderUIToolName(name: string, args?: string): boolean {
@@ -1771,9 +1860,7 @@ function extractPresentPlan(segment: Segment): PlanReviewCard | undefined {
 function flush(state: ChatState, segments: Segment[], turn: Turn | undefined, turnID: string, runID: string | undefined, last: boolean): ChatMessage[] {
   const out: ChatMessage[] = []
   segments.forEach((segment, index) => {
-    dedupeRenderUI(segment)
-    const fallbackFocus = extractMetaTools(segment)
-    const planReview = extractPresentPlan(segment)
+    const { fallbackFocus, planReview } = prepareSegment(segment)
     const final = last && index === segments.length - 1
     // Of the messages still in the segment, commentary-phase ones are trace;
     // the last of the rest is the answer.
@@ -1791,10 +1878,13 @@ function flush(state: ChatState, segments: Segment[], turn: Turn | undefined, tu
     const active = final && isTurnActive(turn)
     const plan = final ? state.plans?.get(turnID) : undefined
     const mode = final ? state.modes?.get(turnID) : undefined
-    const focus = (final ? state.focuses?.get(turnID) : undefined) || fallbackFocus
+    const statusActive = isAITurnProgressActive(status)
+    const focus = final
+      ? (state.focuses?.get(turnID) || fallbackFocus)
+      : (statusActive ? fallbackFocus : undefined)
     const progress: ChatProgress = {
       status,
-      startedAt: turn?.startedAt || turn?.createdAt,
+      ...(final || statusActive ? { startedAt: turn?.startedAt || turn?.createdAt } : {}),
       ...(final && turn?.runningSince ? { runningSince: turn.runningSince } : {}),
       durationMS: final ? turn?.workedMS : undefined,
       ...(focus ? { focus } : {}),
