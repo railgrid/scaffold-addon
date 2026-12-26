@@ -67,6 +67,7 @@ export interface Turn {
   error?: { message?: string } | null
   createdAt: string
   startedAt?: string
+  runningSince?: string
   finishedAt?: string
   workedMS?: number
 }
@@ -254,11 +255,39 @@ export interface DelegatedCall {
   readonly error?: string
 }
 
+export interface ConfigOptionValue {
+  readonly value: string
+  readonly name?: string
+  readonly description?: string
+}
+
+export interface ConfigOption {
+  readonly id: string
+  readonly name?: string
+  readonly category?: string
+  readonly currentValue: string
+  readonly options?: readonly ConfigOptionValue[]
+}
+
+export interface AvailableCommand {
+  readonly name: string
+  readonly description?: string
+}
+
+export interface ContextUsage {
+  readonly used: number
+  readonly size: number
+  readonly inputTokens?: number
+  readonly outputTokens?: number
+}
+
 export interface ChatProgress {
   readonly stoppedByViewer?: boolean
   readonly status: AITurnProgressStatus
   readonly startedAt?: string
+  readonly runningSince?: string
   readonly durationMS?: number
+  readonly focus?: string
   readonly plan?: AIPlanView
   readonly mode?: string
   readonly trace: readonly ChatTraceBlock[]
@@ -268,6 +297,14 @@ export interface TurnUsage {
   inputTokens: number
   outputTokens: number
   usdMicros: number
+}
+
+// PermissionOptionView is one ceiling-filtered ACP permission option offered
+// on a pending approval (e.g. Claude's ExitPlanMode choices).
+export interface PermissionOptionView {
+  optionId: string
+  name: string
+  kind: string
 }
 
 // PendingApproval is what a turn waits on: a GATE (a tool call, resolved by a
@@ -280,6 +317,7 @@ export interface PendingApproval {
   kind: 'approval' | 'question'
   tool: string
   args: string
+  options?: PermissionOptionView[]
   question?: string
   // A harness may ask several questions at once (its payload's questions).
   questions?: AgentQuestion[]
@@ -288,6 +326,12 @@ export interface PendingApproval {
 
 export function pendingIsQuestion(pending: PendingApproval | null | undefined): boolean {
   return pending?.kind === 'question'
+}
+
+export interface PlanReviewCard {
+  title: string
+  summary: string
+  steps?: string[]
 }
 
 export function activeRequestKindForTurn(
@@ -362,6 +406,7 @@ export interface ChatMessage {
   tools: ToolCall[]
   usage?: TurnUsage
   approval?: PendingApproval
+  planReview?: PlanReviewCard
   streaming?: boolean
   progress?: ChatProgress
 }
