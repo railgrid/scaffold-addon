@@ -3,7 +3,7 @@
 This repository is a **railgrid add-on**: an API of its own (Kubernetes-style
 kinds) that workspaces of a railgrid organization bind, served by this one Go
 binary. It was generated from the quickstart add-on of
-`github.com/railgrid/railgrid` (v0.4.35) and is built on its SDK,
+`github.com/railgrid/railgrid` (v0.4.36) and is built on its SDK,
 `github.com/railgrid/railgrid/pkg/addons/sdk/addon`. Your job is usually to
 turn the example kind, `Greeting`, into the add-on the user wants, its pages
 in the console (`portal/`) included.
@@ -137,8 +137,9 @@ add-on name `widgets`. Use the user's names.
    rename inside them, in `App.vue`, `api.ts` (`greetingsAPI`, the `greet`
    verb) and `routes.ts` (the paths `greetings`, `greetings/<name>`). In
    `main.go`, `UI.Pages` and `UI.ResourceRoutes` must name the same paths
-   and the plural `routes.ts` serves. `portal/package.json`: `name`. Then
-   `make portal`.
+   and the plural `routes.ts` serves. `portal/package.json` and
+   `portal/package-lock.json`: `name` (both top-level `"name"` and
+   `packages[""].name` in `package-lock.json`). Then `make portal`.
 10. **Search** for `quickstart`, `Greeting`, `greeting`, `greet` (unless you
    kept that verb on purpose): no hit may remain outside `AGENTS.md` and the
    vendored `portal/src/portalkit`, `portal/src/addons`, `portal/src/lib`.
@@ -148,7 +149,11 @@ add-on name `widgets`. Use the user's names.
 
 ## Add a kind
 
-1. `apis/v1alpha1/types_<kind>.go`, as in step 2 above.
+1. `apis/v1alpha1/types_<kind>.go`, as in step 2 above. Avoid `float64` /
+   `float32` fields: `controller-gen` rejects floats in CRD schemas by
+   default. Prefer scaled integers (e.g. cents or basis points as `int64`) or
+   `resource.Quantity`; if a float is genuinely required, pass
+   `crd:allowDangerousTypes=true` to `controller-gen crd` in the `Makefile`.
 2. Register it and its list in `addKnownTypes`.
 3. Generate. Every file in `crds/` is installed; nothing else is needed.
 
@@ -373,7 +378,9 @@ time (leader election, handled by the SDK).
 4. **Serve verbs, nothing else.** The SDK serves only the declared verbs; do
    not add HTTP routes or a REST API. Lists, creates and updates are the
    kinds themselves, through kcp.
-5. Keep `make verify-generate vet test build` passing; CI runs exactly these.
+5. Keep `make verify-generate vet test build` passing; CI runs the Go checks
+   (`verify-generate`, `vet`, `go test ./...`) and portal checks
+   (`portal-test`, `portal`) in parallel before building the image.
 
 ## Trying it in Railgrid
 
