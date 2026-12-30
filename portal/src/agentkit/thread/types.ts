@@ -50,6 +50,8 @@ export interface SessionSnapshot {
   requests: Request[]
   events?: SessionEvent[]
   eventSeq: number
+  hasEarlier?: boolean
+  truncated?: boolean
 }
 
 export interface Turn {
@@ -417,6 +419,7 @@ export interface ChatMessage {
   turnID?: string
   runID?: string
   steer?: boolean
+  optimistic?: boolean
   tools: ToolCall[]
   usage?: TurnUsage
   approval?: PendingApproval
