@@ -1,5 +1,5 @@
 {
-  "name": "railgrid-addon-quickstart-portal",
+  "name": "railgrid-addon-guestbook-portal",
   "version": "0.1.0",
   "private": true,
   "description": "The quickstart add-on's micro-frontend: one main.js that defines the add-on's custom element. The add-on serves it as its ui resource; the hub hands it to the console at /services/portal/addons/<name>/.",

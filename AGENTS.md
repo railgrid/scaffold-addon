@@ -4,7 +4,7 @@ This repository is a **railgrid add-on with a database**: an API of its own
 (Kubernetes-style kinds) that workspaces of a railgrid organization bind,
 served by this one Go binary, which keeps what does not fit an object in
 Postgres. It was generated from the guestbook add-on of
-`github.com/railgrid/railgrid` (v0.4.35, the scaffold's
+`github.com/railgrid/railgrid` (v0.4.36, the scaffold's
 `database` flavour) and is built on its SDK:
 `github.com/railgrid/railgrid/pkg/addons/sdk/addon` and `.../sdk/database`.
 Your job is usually to turn the example (the kind `Guestbook`, and its
@@ -151,7 +151,8 @@ names.
     the `Guestbook` and `Entry` types and helpers, `BUILD_NAME`), the views
     `Guestbook*.vue`, `App.vue`, `api.ts` (`guestbooksAPI`, `sign`,
     `entries`), `routes.ts`, `UI.Pages` and `UI.ResourceRoutes` in
-    `main.go`, `package.json`'s `name`.
+    `main.go`, `package.json`'s `name`, and `package-lock.json`'s `name`
+    (both top-level and `packages[""].name`).
 11. **Search** for `guestbook`, `Guestbook`, `entries`, `entry`, `sign`,
     `quickstart`: no hit may remain outside `AGENTS.md` and the vendored
     `portal/src/portalkit`, `portal/src/addons`, `portal/src/lib`.
@@ -159,7 +160,11 @@ names.
 
 ## Add a kind
 
-1. `apis/v1alpha1/types_<kind>.go`, as in step 2 above.
+1. `apis/v1alpha1/types_<kind>.go`, as in step 2 above. Avoid `float64` /
+   `float32` fields: `controller-gen` rejects floats in CRD schemas by
+   default. Prefer scaled integers (e.g. cents or basis points as `int64`) or
+   `resource.Quantity`; if a float is genuinely required, pass
+   `crd:allowDangerousTypes=true` to `controller-gen crd` in the `Makefile`.
 2. Register it and its list in `addKnownTypes`.
 3. Generate. Every file in `crds/` is installed; nothing else is needed.
 
@@ -451,8 +456,9 @@ configuration. Reconcilers run on one replica at a time.
    what a kind's status says without the reconciler reading it; write rows
    before the status that says they exist, idempotently, so a reconcile run
    again writes the same.
-6. Keep `make verify-generate vet test build` passing; CI runs exactly these,
-   with a Postgres.
+6. Keep `make verify-generate vet test build` passing; CI runs the Go checks
+   (`verify-generate`, `vet`, `go test ./...`, with Postgres) and portal
+   checks (`portal-test`, `portal`) in parallel before building the image.
 
 ## Trying it in Railgrid
 
