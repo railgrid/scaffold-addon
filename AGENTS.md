@@ -3,7 +3,7 @@
 This repository is a **railgrid add-on**: an API of its own (Kubernetes-style
 kinds) that workspaces of a railgrid organization bind, served by this one Go
 binary. It was generated from the quickstart add-on of
-`github.com/railgrid/railgrid` (v0.4.42) and is built on its SDK,
+`github.com/railgrid/railgrid` (v0.4.43) and is built on its SDK,
 `github.com/railgrid/railgrid/pkg/addons/sdk/addon`. Your job is usually to
 turn the example kind, `Greeting`, into the add-on the user wants, its pages
 in the console (`portal/`) included.
@@ -260,6 +260,8 @@ Rules:
 2. **Reuse console components and tokens.** Import from `@portal/portalkit/...`:
    `ResourcePage`, `Tabs`, `ResourceTable`, `StatusBadge`, `ConditionsPanel`,
    `ResourceSectionCard`, `ResourceBackLink`, `InlineNotification`,
+   `WorkbenchHeader`, `ToolbarButton`, `PanelToggle`, `SaveStatus`,
+   `provideWorkbenchChrome` (`@portal/portalkit/workbenchChrome`),
    `ConfirmDialog`/`confirmDialog` (no `window.confirm`),
    `<ToastHost owner="fallback" />`/`toast`, `provideAgentThreadReturn`
    (`@portal/portalkit/agentThreadReturn`, `() => props.ctx?.agentThreadReturn`
@@ -310,6 +312,13 @@ and `UI.Pages` in `main.go`. Add a kind: update `addon.ts`, `api.ts`, and
   `lucide-vue-next` icons, `href`) in `App.vue` on top-level routes matching
   `UI.Pages`, hidden on detail/create views (`build-addon/ui-guide.md`). Never
   put section switchers in `ResourcePage` `#actions`.
+- **Full-bleed workbenches (`<WorkbenchHeader>`):** For editors, canvases, or
+  studios calling `ctx.setFullBleed?.(true)`, use `<WorkbenchHeader>` (48px,
+  `provideWorkbenchChrome(() => props.ctx)`) with `<ToolbarButton>`,
+  `<PanelToggle>`, `<SaveStatus>`, and set `FullBleed: true` on the matching
+  `UI.Pages` or `UI.ResourceRoutes` entry in `main.go`. `<WorkbenchHeader>`
+  emits `back: []` with no event payload; on `<ResourceBackLink>`, write
+  `@back="go('items')"` instead of forwarding `$event` into `isPlainClick()`.
 - **Header icon (`Spec.Logo`):** Set `Spec.Logo: addon.SVGLogo(...)` in
   `main.go` with a 24×24 stroke-only SVG so the header and sidebar show an
   accent icon instead of muted fallback blocks.
@@ -324,15 +333,17 @@ payload)` (empty means current page) — handle once, then
 `ctx.dock.consumeOpen(id)`. `ctx.members?.()` and `ctx.docks?.()` exist on
 every context (all optional on older consoles).
 
-The assistant (`context.ts`): `canAskAssistant(ctx)` says the console's
-assistant is there; `ctx.askAssistant?.(message)` opens it with `message`
-drafted for the person to send (see "Ask the assistant" in
-`views/GreetingDetail.vue`). `subscribeAssistant(ctx, handler)` in
+The assistant (`context.ts`): publish bounded passive context via
+`ctx.publishViewState?.(...)` (see `views/GreetingDetail.vue`) so the
+floating Workspace Assistant overlay knows what the person is viewing — do
+not add generic `"Ask the assistant"` buttons to headers or toolbars.
+`canAskAssistant(ctx)` / `ctx.askAssistant?.(draft)` are reserved for
+explicit, contextual domain actions. `subscribeAssistant(ctx, handler)` in
 `App.vue` hears when the person opens one of your objects from the
 assistant's reply: return `true` when the page shows it itself (it already
 shows that object: read it again), `false` to let the console navigate to
-its route. Both are absent on an older console: always go through these
-helpers.
+its route. All are absent on an older console: use optional chaining or
+these helpers.
 
 ## Add a reconciler
 
