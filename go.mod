@@ -7,14 +7,14 @@ go 1.26.10
 // Kubernetes, and a dependency's replaces do not apply here.
 replace (
 	cloud.google.com/go => cloud.google.com/go v0.116.0
-	github.com/kcp-dev/apimachinery/v2 => github.com/railgrid/kcp/staging/src/github.com/kcp-dev/apimachinery/v2 v2.0.0-20261211194647-c3f399c7012b
-	github.com/kcp-dev/cli => github.com/railgrid/kcp/staging/src/github.com/kcp-dev/cli v0.0.0-20261211194647-c3f399c7012b
-	github.com/kcp-dev/client-go => github.com/railgrid/kcp/staging/src/github.com/kcp-dev/client-go v0.0.0-20261211194647-c3f399c7012b
-	github.com/kcp-dev/code-generator/v3 => github.com/railgrid/kcp/staging/src/github.com/kcp-dev/code-generator/v3 v3.0.0-20261211194647-c3f399c7012b
-	github.com/kcp-dev/kcp => github.com/railgrid/kcp v0.0.0-20261211194647-c3f399c7012b
+	github.com/kcp-dev/apimachinery/v2 => github.com/railgrid/kcp/staging/src/github.com/kcp-dev/apimachinery/v2 v2.0.0-20261231181035-cfe32aebc5e0
+	github.com/kcp-dev/cli => github.com/railgrid/kcp/staging/src/github.com/kcp-dev/cli v0.0.0-20261231181035-cfe32aebc5e0
+	github.com/kcp-dev/client-go => github.com/railgrid/kcp/staging/src/github.com/kcp-dev/client-go v0.0.0-20261231181035-cfe32aebc5e0
+	github.com/kcp-dev/code-generator/v3 => github.com/railgrid/kcp/staging/src/github.com/kcp-dev/code-generator/v3 v3.0.0-20261231181035-cfe32aebc5e0
+	github.com/kcp-dev/kcp => github.com/railgrid/kcp v0.0.0-20261231181035-cfe32aebc5e0
 	github.com/kcp-dev/multicluster-provider/client => github.com/kcp-dev/multicluster-provider/client v0.8.0
-	github.com/kcp-dev/sdk => github.com/railgrid/kcp/staging/src/github.com/kcp-dev/sdk v0.0.0-20261211194647-c3f399c7012b
-	github.com/kcp-dev/virtual-workspace-framework => github.com/railgrid/kcp/staging/src/github.com/kcp-dev/virtual-workspace-framework v0.0.0-20261211194647-c3f399c7012b
+	github.com/kcp-dev/sdk => github.com/railgrid/kcp/staging/src/github.com/kcp-dev/sdk v0.0.0-20261231181035-cfe32aebc5e0
+	github.com/kcp-dev/virtual-workspace-framework => github.com/railgrid/kcp/staging/src/github.com/kcp-dev/virtual-workspace-framework v0.0.0-20261231181035-cfe32aebc5e0
 	k8s.io/api => github.com/kcp-dev/kubernetes/staging/src/k8s.io/api v0.0.0-20261204082043-df7efefe822c
 	k8s.io/apiextensions-apiserver => github.com/kcp-dev/kubernetes/staging/src/k8s.io/apiextensions-apiserver v0.0.0-20261204082043-df7efefe822c
 	k8s.io/apimachinery => github.com/kcp-dev/kubernetes/staging/src/k8s.io/apimachinery v0.0.0-20261204082043-df7efefe822c
@@ -52,7 +52,7 @@ replace (
 )
 
 require (
-	github.com/railgrid/railgrid v0.4.41
+	github.com/railgrid/railgrid v0.4.42
 	k8s.io/api v0.37.0
 	k8s.io/apimachinery v0.37.0
 	k8s.io/klog/v2 v2.140.0
