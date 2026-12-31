@@ -6,7 +6,7 @@ railgrid organization bind, served by this one Go binary; a reconciler that
 derives rows of its Postgres from the kinds; and backend endpoints that its
 pages, its MCP tools and anyone kcp lets use them ask questions no single
 object answers. It was generated from the oncall add-on of
-`github.com/railgrid/railgrid` (v0.4.42, the scaffold's
+`github.com/railgrid/railgrid` (v0.4.43, the scaffold's
 `backend` flavour) and is built on its SDK:
 `github.com/railgrid/railgrid/pkg/addons/sdk/addon` and `.../sdk/database`.
 Your job is usually to turn the example (the kind `Rota`, the shifts its
@@ -336,6 +336,8 @@ Rules:
 2. **Reuse console components and tokens.** Import from `@portal/portalkit/...`:
    `ResourcePage`, `Tabs`, `ResourceTable`, `StatusBadge`, `ConditionsPanel`,
    `ResourceSectionCard`, `ResourceBackLink`, `InlineNotification`,
+   `WorkbenchHeader`, `ToolbarButton`, `PanelToggle`, `SaveStatus`,
+   `provideWorkbenchChrome` (`@portal/portalkit/workbenchChrome`),
    `ConfirmDialog`/`confirmDialog` (no `window.confirm`),
    `<ToastHost owner="fallback" />`/`toast`, `provideAgentThreadReturn`
    (`@portal/portalkit/agentThreadReturn`, `() => props.ctx?.agentThreadReturn`
@@ -386,6 +388,13 @@ and `UI.Pages` in `main.go`. Add a kind: update `addon.ts`, `api.ts`, and
   `lucide-vue-next` icons, `href`) in `App.vue` on top-level routes matching
   `UI.Pages`, hidden on detail/create views (`build-addon/ui-guide.md`). Never
   put section switchers in `ResourcePage` `#actions`.
+- **Full-bleed workbenches (`<WorkbenchHeader>`):** For editors, canvases, or
+  studios calling `ctx.setFullBleed?.(true)`, use `<WorkbenchHeader>` (48px,
+  `provideWorkbenchChrome(() => props.ctx)`) with `<ToolbarButton>`,
+  `<PanelToggle>`, `<SaveStatus>`, and set `FullBleed: true` on the matching
+  `UI.Pages` or `UI.ResourceRoutes` entry in `main.go`. `<WorkbenchHeader>`
+  emits `back: []` with no event payload; on `<ResourceBackLink>`, write
+  `@back="go('items')"` instead of forwarding `$event` into `isPlainClick()`.
 - **Header icon (`Spec.Logo`):** Set `Spec.Logo: addon.SVGLogo(...)` in
   `main.go` with a 24×24 stroke-only SVG so the header and sidebar show an
   accent icon instead of muted fallback blocks.
@@ -400,12 +409,15 @@ payload)` (empty means current page) — handle once, then
 `ctx.dock.consumeOpen(id)`. `ctx.members?.()` and `ctx.docks?.()` exist on
 every context (all optional on older consoles).
 
-The assistant (`context.ts`): `canAskAssistant(ctx)` says the console's
-assistant is there; `ctx.askAssistant?.(message)` opens it with `message`
-drafted for the person to send (see "Ask the assistant" in
-`views/OnCall.vue`). `subscribeAssistant(ctx, handler)` in `App.vue` hears
-when the person opens one of your objects from the assistant's reply. Both
-are absent on an older console: always go through these helpers.
+The assistant (`context.ts`): publish bounded passive context via
+`ctx.publishViewState?.(...)` (see `views/OnCall.vue` and
+`views/RotaDetail.vue`) so the floating Workspace Assistant overlay knows
+what the person is viewing — do not add generic `"Ask the assistant"`
+buttons to headers or toolbars. `canAskAssistant(ctx)` /
+`ctx.askAssistant?.(draft)` are reserved for explicit, contextual domain
+actions. `subscribeAssistant(ctx, handler)` in `App.vue` hears when the
+person opens one of your objects from the assistant's reply. All are absent
+on an older console: use optional chaining or these helpers.
 
 An endpoint's answer is not an object: there is no watch on it. A page asks
 when it opens and again when the objects it derives from change (see
