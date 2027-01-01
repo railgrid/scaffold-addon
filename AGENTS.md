@@ -4,7 +4,7 @@ This repository is a **railgrid add-on with a database**: an API of its own
 (Kubernetes-style kinds) that workspaces of a railgrid organization bind,
 served by this one Go binary, which keeps what does not fit an object in
 Postgres. It was generated from the guestbook add-on of
-`github.com/railgrid/railgrid` (v0.4.43, the scaffold's
+`github.com/railgrid/railgrid` (v0.4.44, the scaffold's
 `database` flavour) and is built on its SDK:
 `github.com/railgrid/railgrid/pkg/addons/sdk/addon` and `.../sdk/database`.
 Your job is usually to turn the example (the kind `Guestbook`, and its
@@ -286,8 +286,9 @@ read its kinds and call its verbs, as itself, in the workspaces that bind both.
    a verb `call.Workspace`. Both are the add-on's own export, so they serve
    the claimed kinds of bound workspaces only.
 4. **Call its verb** with `verbcall.Call(ctx, config, gvr, name, verb, in,
-   &out)` (`verbcall.Do` for one that answers with a stream or a page), where
-   `config` is `cl.GetConfig()` or `call.Config`.
+   &out)`, `verbcall.CallWithOptions` (`WithTimeout`, `WithMaxResponseBytes`,
+   `WithHeader`), or `verbcall.Do` (for one that answers with a stream or a
+   page), where `config` is `cl.GetConfig()` or `call.Config`.
 
 ### Edges: CPU and memory of a workspace's clusters
 
@@ -309,6 +310,15 @@ yours (one object per tracked cluster, say) then:
 - returns `ctrl.Result{RequeueAfter: time.Minute}`: an edge cluster cannot be
   watched from here, so this is the one place a reconciler paces a poll. An
   edge with no agent answers 502: record it in a condition and requeue.
+
+### Typed SDKs (`pkg/addons/sdk/`)
+
+Combine one `addon.Use` per group (see GoDoc for methods):
+
+- `infrastructure`: `UseTemplatesRead`, `UseInstancesExec`, `UseSandboxInstances`
+- `code`: `UseRepositoriesRead`, `UseCloneTokens`, `UsePullRequests`, `UseReviews`, `UseSnapshotPublish`
+- `agents`: `UseAgentsRead`, `UseAgentsRun`, `UseRunTraces`, `UseWebhookDeliveries`
+- `sandbox`: `Uses`, `UseFull`
 
 ## Pages (the UI)
 
