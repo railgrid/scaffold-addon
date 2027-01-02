@@ -14,7 +14,7 @@ and this week, the rotas, one rota with its planned shifts, a create form).
 
 This repository is generated from the oncall add-on in
 `github.com/railgrid/railgrid` (`pkg/addons/quickstart-backend`,
-v0.4.44, commit `654d8c8505f2ac52ca9b2f96367bd08c4a0e3abc`), the scaffold's `backend`
+v0.5.0, commit `0afcb58b16e1d16c35f4ca16074f7f78986a022d`), the scaffold's `backend`
 flavour. Do not send changes here; change the add-on there. Copy this
 repository (or seed a project from it) to start your own add-on.
 

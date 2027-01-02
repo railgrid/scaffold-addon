@@ -6,7 +6,7 @@ railgrid organization bind, served by this one Go binary; a reconciler that
 derives rows of its Postgres from the kinds; and backend endpoints that its
 pages, its MCP tools and anyone kcp lets use them ask questions no single
 object answers. It was generated from the oncall add-on of
-`github.com/railgrid/railgrid` (v0.4.44, the scaffold's
+`github.com/railgrid/railgrid` (v0.5.0, the scaffold's
 `backend` flavour) and is built on its SDK:
 `github.com/railgrid/railgrid/pkg/addons/sdk/addon` and `.../sdk/database`.
 Your job is usually to turn the example (the kind `Rota`, the shifts its
@@ -163,7 +163,8 @@ Use the user's names.
    default. Prefer scaled integers (e.g. cents or basis points as `int64`) or
    `resource.Quantity`; if a float is genuinely required, pass
    `crd:allowDangerousTypes=true` to `controller-gen crd` in the `Makefile`.
-2. Register it and its list in `addKnownTypes`.
+2. Write its list, `WidgetList`, shaped like the list already in `apis/`,
+   and register both in `addKnownTypes`.
 3. Generate. Every file in `crds/` is installed; nothing else is needed.
 
 ## Add a backend endpoint
