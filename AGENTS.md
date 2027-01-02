@@ -4,7 +4,7 @@ This repository is a **railgrid add-on with a database**: an API of its own
 (Kubernetes-style kinds) that workspaces of a railgrid organization bind,
 served by this one Go binary, which keeps what does not fit an object in
 Postgres. It was generated from the guestbook add-on of
-`github.com/railgrid/railgrid` (v0.4.44, the scaffold's
+`github.com/railgrid/railgrid` (v0.5.0, the scaffold's
 `database` flavour) and is built on its SDK:
 `github.com/railgrid/railgrid/pkg/addons/sdk/addon` and `.../sdk/database`.
 Your job is usually to turn the example (the kind `Guestbook`, and its
@@ -165,7 +165,8 @@ names.
    default. Prefer scaled integers (e.g. cents or basis points as `int64`) or
    `resource.Quantity`; if a float is genuinely required, pass
    `crd:allowDangerousTypes=true` to `controller-gen crd` in the `Makefile`.
-2. Register it and its list in `addKnownTypes`.
+2. Write its list, `WidgetList`, shaped like the list already in `apis/`,
+   and register both in `addKnownTypes`.
 3. Generate. Every file in `crds/` is installed; nothing else is needed.
 
 ## The database
