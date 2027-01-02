@@ -9,8 +9,8 @@ for the workspace assistant, a create form), and whatever else the quickstart ad
 demonstrates at this release (see `main.go`).
 
 This repository is generated from the quickstart add-on in
-`github.com/railgrid/railgrid` (`pkg/addons/quickstart`, v0.4.44,
-commit `654d8c8505f2ac52ca9b2f96367bd08c4a0e3abc`) on every railgrid release. Do not send changes
+`github.com/railgrid/railgrid` (`pkg/addons/quickstart`, v0.5.0,
+commit `0afcb58b16e1d16c35f4ca16074f7f78986a022d`) on every railgrid release. Do not send changes
 here; change the quickstart add-on there. Copy this repository (or seed a
 project from it) to start your own add-on.
 
